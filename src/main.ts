@@ -1,5 +1,7 @@
 import './style.css';
 import { Sound } from './audio';
+import { ControllerSetup } from './controller-setup';
+import { browserPads, Gamepads } from './gamepads';
 import { drawGirl } from './girls';
 import { Input } from './input';
 import { LEVELS } from './levels';
@@ -24,7 +26,9 @@ const homeButton = el('home');
 const soundButton = el('sound');
 const pad = el('pad');
 
-const input = new Input(pad);
+const gamepads = new Gamepads(browserPads);
+const setup = new ControllerSetup(el<HTMLDialogElement>('setup'), gamepads);
+const input = new Input(pad, gamepads);
 const sound = new Sound();
 const renderer = new Renderer(ctx);
 
@@ -114,6 +118,9 @@ function frame(now: number): void {
   const elapsed = Math.min(0.1, (now - previous) / 1000);
   previous = now;
   pending += elapsed;
+  gamepads.poll();
+  setup.update();
+  el('controller-count').textContent = String(gamepads.count);
   while (pending >= STEP) {
     update(STEP);
     pending -= STEP;
@@ -144,6 +151,7 @@ for (const b of menu.querySelectorAll<HTMLButtonElement>('button[data-girls]')) 
     startGame(chosen, Number(picked?.value ?? 0));
   });
 }
+el('controllers').addEventListener('click', () => setup.open());
 homeButton.addEventListener('click', showMenu);
 el('again').addEventListener('click', showMenu);
 

@@ -114,7 +114,7 @@ h1 span {
 .choice.both { --accent: var(--both); }
 
 .choice canvas {
-  height: min(36vh, 27vw, 270px);
+  height: min(33vh, 27vw, 270px);
 }
 
 .keys {
@@ -196,6 +196,149 @@ kbd {
 .levels input:focus-visible + span {
   outline: 4px solid var(--both);
   outline-offset: 5px;
+}
+
+/* ---------- controllers ---------- */
+
+#controllers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  font-size: 19px;
+  font-weight: 700;
+  background: #fff;
+  border-radius: 999px;
+}
+
+#controllers svg {
+  width: 30px;
+  fill: var(--both);
+}
+
+#controllers .detail {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+#setup {
+  width: min(620px, 94vw);
+  max-height: 94vh;
+  padding: 22px;
+  color: inherit;
+  background: #fff;
+  border: 5px solid var(--both);
+  border-radius: 28px;
+}
+
+#setup::backdrop {
+  background: #4a2a4d99;
+}
+
+#setup h2 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.setup-message {
+  min-height: 2.8em;
+  margin: 8px 0;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.setup-message.asking {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.95;
+}
+
+#setup ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#setup li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
+  background: #f6f1f8;
+  border-radius: 20px;
+}
+
+#setup li canvas {
+  height: 100px;
+}
+
+#setup li:not(.joined) canvas {
+  opacity: 0.4;
+}
+
+.pad-info {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pad-name {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lights,
+.pad-actions,
+.setup-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lights i {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  font-style: normal;
+  color: #b3a5b8;
+  background: #fff;
+  border-radius: 50%;
+}
+
+.lights i.on {
+  color: #fff;
+  background: #2f9e44;
+}
+
+.setup-end {
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+#setup button {
+  padding: 8px 16px;
+  font-weight: 700;
+  background: #e6dcec;
+  border-radius: 999px;
+}
+
+#setup button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+#setup .close {
+  padding-inline: 32px;
+  color: #fff;
+  background: #7450e8;
 }
 
 /* ---------- playing ---------- */

@@ -37,7 +37,51 @@
         <label><input type="radio" name="level" value="1" /><span>2</span></label>
         <label><input type="radio" name="level" value="2" /><span>3</span></label>
       </fieldset>
+      <button type="button" id="controllers">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M7 6h10a5 5 0 0 1 5 5l.6 5a2.6 2.6 0 0 1-4.7 1.8L16 15H8l-1.9 2.8A2.6 2.6 0 0 1 1.4 16L2 11a5 5 0 0 1 5-5z" />
+          <path class="detail" d="M7 9v4M5 11h4M15.5 12.5h.01M18 10h.01" />
+        </svg>
+        Mandos: <span id="controller-count">0</span>
+      </button>
     </main>
+
+    <dialog id="setup" aria-labelledby="setup-title">
+      <h2 id="setup-title">Mandos</h2>
+      <p class="setup-message" role="status"></p>
+      <ul>
+        <li data-player="0" class="dark">
+          <canvas data-girls="dark" width="250" height="310" role="img" aria-label="Niña morena"></canvas>
+          <div class="pad-info">
+            <span class="pad-name"></span>
+            <span class="lights" aria-hidden="true">
+              <i data-light="left">◀</i><i data-light="right">▶</i><i data-light="jump">▲</i>
+            </span>
+            <span class="pad-actions">
+              <button type="button" class="teach">Enseñar botones</button>
+              <button type="button" class="reset">Restablecer</button>
+            </span>
+          </div>
+        </li>
+        <li data-player="1" class="blonde">
+          <canvas data-girls="blonde" width="250" height="310" role="img" aria-label="Niña rubia"></canvas>
+          <div class="pad-info">
+            <span class="pad-name"></span>
+            <span class="lights" aria-hidden="true">
+              <i data-light="left">◀</i><i data-light="right">▶</i><i data-light="jump">▲</i>
+            </span>
+            <span class="pad-actions">
+              <button type="button" class="teach">Enseñar botones</button>
+              <button type="button" class="reset">Restablecer</button>
+            </span>
+          </div>
+        </li>
+      </ul>
+      <div class="setup-end">
+        <button type="button" class="swap">Cambiar los mandos</button>
+        <button type="button" class="close">Listo</button>
+      </div>
+    </dialog>
 
     <div id="banner" role="status" hidden>
       <p id="banner-text"></p>
