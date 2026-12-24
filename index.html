@@ -16,18 +16,18 @@
       <h1>Llara <span>y</span> Eva</h1>
       <div class="choices">
         <button type="button" class="choice dark" data-girls="dark" aria-label="Jugar con la niña morena">
-          <canvas data-girls="dark" width="250" height="310"></canvas>
+          <canvas data-girls="dark" width="330" height="310"></canvas>
           <span class="keys"><kbd>A</kbd><kbd>D</kbd><kbd>W</kbd></span>
         </button>
         <button type="button" class="choice both" data-girls="dark blonde" aria-label="Jugar las dos juntas">
-          <canvas data-girls="dark blonde" width="430" height="310"></canvas>
+          <canvas data-girls="dark blonde" width="620" height="310"></canvas>
           <span class="keys two">
             <span><kbd>A</kbd><kbd>D</kbd><kbd>W</kbd></span>
             <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd></span>
           </span>
         </button>
         <button type="button" class="choice blonde" data-girls="blonde" aria-label="Jugar con la niña rubia">
-          <canvas data-girls="blonde" width="250" height="310"></canvas>
+          <canvas data-girls="blonde" width="330" height="310"></canvas>
           <span class="keys"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd></span>
         </button>
       </div>
@@ -51,7 +51,7 @@
       <p class="setup-message" role="status"></p>
       <ul>
         <li data-player="0" class="dark">
-          <canvas data-girls="dark" width="250" height="310" role="img" aria-label="Niña morena"></canvas>
+          <canvas data-girls="dark" width="330" height="310" role="img" aria-label="Niña morena"></canvas>
           <div class="pad-info">
             <span class="pad-name"></span>
             <span class="lights" aria-hidden="true">
@@ -64,7 +64,7 @@
           </div>
         </li>
         <li data-player="1" class="blonde">
-          <canvas data-girls="blonde" width="250" height="310" role="img" aria-label="Niña rubia"></canvas>
+          <canvas data-girls="blonde" width="330" height="310" role="img" aria-label="Niña rubia"></canvas>
           <div class="pad-info">
             <span class="pad-name"></span>
             <span class="lights" aria-hidden="true">
@@ -90,6 +90,12 @@
     </div>
 
     <div class="corner">
+      <button type="button" id="fullscreen" aria-label="Pantalla completa">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+          <path class="leave" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />
+        </svg>
+      </button>
       <button type="button" id="sound" aria-label="Quitar el sonido">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 9h4l5-4v14l-5-4H4z" />

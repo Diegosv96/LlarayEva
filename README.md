@@ -27,6 +27,13 @@ If an unofficial controller has its buttons mixed up, open **Mandos** in the men
 - Losing every heart does not end the game. She floats back with all 5.
 - A girl who is left behind is carried to her friend.
 
+Each girl has a cat that follows her everywhere: a brown one and an orange one. Nothing can hurt them.
+
+### On the television
+
+Connect the computer to the television, open the game there and press the full-screen button in the
+corner. `Esc` leaves full screen. The screen stays on while a game is running.
+
 ## Publish on GitHub Pages
 
 1. In **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**.
@@ -46,6 +53,7 @@ npm run build   # create dist/
 | To change | Edit |
 | --- | --- |
 | Hair, dresses, sizes | `src/girls.ts` |
+| Cats | `src/cats.ts` |
 | Levels | `src/levels.ts`, drawn with letters |
 | Speed, jump, hearts, difficulty | the constants at the top of `src/world.ts` |
 | Keys | `src/input.ts` |
