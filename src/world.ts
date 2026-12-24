@@ -5,13 +5,15 @@ import { buildGrid, ROWS, type LevelDef } from './levels';
 
 export const TILE = 48;
 export const WORLD_H = ROWS * TILE;
-export const MAX_HEARTS = 10;
+export const MAX_HEARTS = 7;
 
 const GRAVITY = 2000;
 const JUMP_SPEED = 815; // about 3.4 tiles high
 const RUN_SPEED = 225;
 const RUN_ACCEL = 1500;
 const MAX_FALL = 850;
+const BOUNCE_SPEED = 1150; // off a mushroom, about 7 tiles high
+export const POWER_TIME = 9; // seconds
 const COYOTE_TIME = 0.14; // can still jump just after leaving an edge
 const JUMP_BUFFER = 0.18; // a jump pressed just before landing still counts
 const SAFE_TIME = 2.5; // seconds without damage after being hit
@@ -20,6 +22,10 @@ const APPEAR_TIME = 0.8; // enemies are harmless while they pop up
 const LAG_TIME = 0.8;
 
 export type GirlId = 'dark' | 'blonde';
+/** Both make her safe, and baddies pop when she touches them. */
+export type Power = 'rainbow' | 'giant';
+export type Surprise = Power | 'starRain';
+const SURPRISES: Surprise[] = ['rainbow', 'giant', 'starRain'];
 export type EnemyKind = 'slime' | 'frog' | 'bee';
 
 /** The dark-haired girl is a bit taller. */
@@ -67,6 +73,8 @@ export interface Player extends Body {
   safeX: number;
   safeY: number;
   bubble: Bubble | null;
+  power: Power | null;
+  powerTime: number;
 }
 
 export interface Enemy extends Body {
@@ -83,11 +91,20 @@ export interface Pickup {
   x: number;
   y: number;
   taken: boolean;
+  /** Still coming down in a star rain. */
+  falling?: boolean;
+}
+
+export interface Mushroom {
+  x: number;
+  y: number;
+  /** Seconds left of its squash. */
+  squash: number;
 }
 
 export type EventKind =
   | 'jump' | 'star' | 'heart' | 'stomp' | 'hurt'
-  | 'bump' | 'splash' | 'bubble' | 'pop' | 'appear' | 'win';
+  | 'bump' | 'splash' | 'bubble' | 'pop' | 'appear' | 'win' | 'boing' | 'gift';
 
 export interface GameEvent {
   kind: EventKind;
@@ -95,7 +112,7 @@ export interface GameEvent {
   y: number;
 }
 
-const SOLID = new Set(['#', 'B', '?', 'H', 'U']);
+const SOLID = new Set(['#', 'B', '?', 'H', 'G', 'U']);
 const ENEMIES: Record<string, EnemyKind> = { s: 'slime', f: 'frog', b: 'bee' };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -110,6 +127,7 @@ export class World {
   readonly cats: Cat[];
   readonly enemies: Enemy[] = [];
   readonly pickups: Pickup[] = [];
+  readonly mushrooms: Mushroom[] = [];
   /** Seconds left of each block's bump animation, keyed by "col,row". */
   readonly bumps = new Map<string, number>();
   goalX = 0;
@@ -119,7 +137,14 @@ export class World {
   cameraX = 0;
   events: GameEvent[] = [];
 
-  constructor(level: LevelDef, girls: GirlId[]) {
+  private readonly gravity: number;
+  private readonly jumpScale: number;
+  private lastSurprise: Surprise | null = null;
+
+  constructor(level: LevelDef, girls: GirlId[], private readonly random: () => number = Math.random) {
+    const pull = level.gravity ?? 1;
+    this.gravity = GRAVITY * pull;
+    this.jumpScale = pull < 1 ? 0.8 : 1;
     this.grid = buildGrid(level);
     this.cols = this.grid[0].length;
     this.width = this.cols * TILE;
@@ -146,6 +171,7 @@ export class World {
       id, x, y, vx: 0, vy: 0, w: 30, h: GIRL_HEIGHT[id], grounded: true,
       facing: 1, hearts: MAX_HEARTS, safeTime: 0, hurtTime: 0, coyote: 0, buffer: 0,
       jumpHeld: false, runDistance: 0, lag: 0, safeX: x, safeY: y, bubble: null,
+      power: null, powerTime: 0,
     };
   }
 
@@ -160,6 +186,8 @@ export class World {
           this.pickups.push({
             kind: cell === '*' ? 'star' : 'heart', x, y: feet - TILE / 2, taken: false,
           });
+        } else if (cell === 'T') {
+          this.mushrooms.push({ x, y: feet, squash: 0 });
         } else if (cell === 'F') {
           this.goalX = x;
         } else if (ENEMIES[cell]) {
@@ -193,7 +221,11 @@ export class World {
       if (t <= dt) this.bumps.delete(key);
       else this.bumps.set(key, t - dt);
     }
+    for (const m of this.mushrooms) m.squash = Math.max(0, m.squash - dt);
+    this.dropStars(dt);
     this.players.forEach((p, i) => {
+      p.powerTime = Math.max(0, p.powerTime - dt);
+      if (p.powerTime === 0) p.power = null;
       p.hurtTime = Math.max(0, p.hurtTime - dt);
       if (p.bubble) this.updateBubble(p, p.bubble, dt);
       else this.updatePlayer(p, controls[i], dt);
@@ -219,7 +251,7 @@ export class World {
     p.coyote = p.grounded ? COYOTE_TIME : p.coyote - dt;
     const party = this.won && p.grounded; // everybody hops at the end
     if (party || (!this.won && p.buffer > 0 && p.coyote > 0)) {
-      p.vy = party ? -480 : -JUMP_SPEED;
+      p.vy = (party ? -480 : -JUMP_SPEED) * this.jumpScale;
       p.buffer = 0;
       p.coyote = 0;
       p.grounded = false;
@@ -230,6 +262,7 @@ export class World {
     if (p.grounded) p.runDistance += Math.abs(p.vx) * dt;
     p.safeTime = Math.max(0, p.safeTime - dt);
 
+    this.bounce(p);
     this.rememberSafeSpot(p);
     this.collect(p);
     this.touchEnemies(p);
@@ -238,6 +271,18 @@ export class World {
       this.emit('splash', p.x, WORLD_H - 40);
       this.rescue(p, 1.3); // falling in the water costs nothing
     }
+  }
+
+  /** Mushrooms work by landing on them or just by walking into them. */
+  private bounce(p: Player): void {
+    if (this.won || p.vy < 0) return;
+    const m = this.mushrooms.find((q) => Math.abs(q.x - p.x) < 28 && p.y > q.y - 30 && p.y <= q.y + 1);
+    if (!m) return;
+    m.squash = 0.35;
+    p.vy = -BOUNCE_SPEED * this.jumpScale;
+    p.grounded = false;
+    p.coyote = 0;
+    this.emit('boing', m.x, m.y - 30);
   }
 
   private rememberSafeSpot(p: Player): void {
@@ -310,8 +355,38 @@ export class World {
       this.grid[row][col] = 'U';
       for (const p of this.players) p.hearts = Math.min(MAX_HEARTS, p.hearts + 1);
       this.emit('heart', x, y - 20);
+    } else if (cell === 'G') {
+      this.grid[row][col] = 'U';
+      this.surprise(x, y);
     } else {
       this.emit('bump', x, y + TILE);
+    }
+  }
+
+  /** Opens a present. Both girls get the surprise, so there is nothing to fight over. */
+  private surprise(x: number, y: number): void {
+    const choices = SURPRISES.filter((s) => s !== this.lastSurprise);
+    const surprise = choices[Math.floor(this.random() * choices.length)];
+    this.lastSurprise = surprise;
+    this.emit('gift', x, y - 20);
+    if (surprise !== 'starRain') {
+      for (const p of this.players) Object.assign(p, { power: surprise, powerTime: POWER_TIME });
+      return;
+    }
+    for (let i = 0; i < 14; i++) {
+      this.pickups.push({
+        kind: 'star', taken: false, falling: true,
+        x: clamp(x - 230 + i * 36, 20, this.width - 20), y: -30 - ((i * 7) % 5) * 60,
+      });
+    }
+  }
+
+  private dropStars(dt: number): void {
+    for (const s of this.pickups) {
+      if (!s.falling) continue;
+      s.y += 190 * dt;
+      const landed = this.isSolid(Math.floor(s.x / TILE), Math.floor((s.y + TILE / 2) / TILE));
+      if (landed || s.y > (ROWS - 2.5) * TILE) s.falling = false;
     }
   }
 
@@ -320,6 +395,12 @@ export class World {
     for (const e of this.enemies) {
       if (e.state !== 'alive') continue;
       if (Math.abs(e.x - p.x) > (e.w + p.w) / 2 || p.y < e.y - e.h || p.y - p.h > e.y) continue;
+      if (p.power) {
+        e.state = 'squashed';
+        e.t = 0;
+        this.emit('stomp', e.x, e.y - e.h / 2);
+        continue;
+      }
       // Generous: any touch while falling from above the enemy's feet counts as a stomp.
       if (p.vy > 40 && p.y < e.y - 4) {
         e.state = 'squashed';
@@ -409,7 +490,7 @@ export class World {
     b.x = clamp(b.x, half, this.width - half);
 
     const oldY = b.y;
-    b.vy = Math.min(MAX_FALL, b.vy + GRAVITY * dt);
+    b.vy = Math.min(MAX_FALL, b.vy + this.gravity * dt);
     b.y += b.vy * dt;
     b.grounded = false;
     const colL = Math.floor((b.x - half) / TILE);

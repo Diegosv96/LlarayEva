@@ -11,6 +11,8 @@ const EFFECTS: Partial<Record<EventKind, { wave: OscillatorType; notes: Note[]; 
   bump: { wave: 'triangle', notes: [[150, 0, 0.09]] },
   splash: { wave: 'sine', notes: [[500, 0, 0.3]], slide: 0.3 },
   pop: { wave: 'sine', notes: [[500, 0, 0.09]], slide: 2.2 },
+  boing: { wave: 'sine', notes: [[180, 0, 0.35]], slide: 4 },
+  gift: { wave: 'triangle', notes: [[659, 0, 0.1], [784, 0.09, 0.1], [988, 0.18, 0.1], [1319, 0.27, 0.35]] },
   win: {
     wave: 'triangle',
     notes: [[523, 0, 0.15], [659, 0.15, 0.15], [784, 0.3, 0.15], [1047, 0.45, 0.3], [784, 0.75, 0.15], [1047, 0.9, 0.5]],

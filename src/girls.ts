@@ -32,6 +32,8 @@ export interface Pose {
   inAir?: boolean;
   happy?: boolean;
   hurt?: boolean;
+  /** Wears a Father Christmas hat instead of the bow. */
+  festive?: boolean;
   time?: number;
 }
 
@@ -137,10 +139,27 @@ export function drawGirl(ctx: CanvasRenderingContext2D, id: GirlId, pose: Pose =
     oval(x + 5 * s, y, 5.5 * s, 4 * s, look.bow, -0.5);
     oval(x, y, 2.6 * s, 2.6 * s, '#ffffff');
   };
-  if (id === 'dark') bow(-8, -87, 1.15);
-  else {
+  if (id === 'dark') {
+    if (!pose.festive) bow(-8, -87, 1.15);
+  } else {
     bow(-22, -69, 0.85);
     bow(20, -68, 0.6);
+  }
+
+  if (pose.festive) {
+    ctx.fillStyle = '#e02f3c';
+    ctx.beginPath();
+    ctx.moveTo(-19, -83);
+    ctx.quadraticCurveTo(-14, -112, -30 - sway, -106);
+    ctx.quadraticCurveTo(4, -122, 15, -85);
+    ctx.fill();
+    oval(-30 - sway, -104, 6, 6, '#ffffff');
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(-18, -82);
+    ctx.quadraticCurveTo(-2, -91, 15, -83);
+    ctx.stroke();
   }
 
   // Face.
