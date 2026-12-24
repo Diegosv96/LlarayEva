@@ -1,7 +1,7 @@
 import { drawCat, type Cat } from './cats';
 import { drawGirl, LOOKS } from './girls';
 import { ROWS, type ThemeName } from './levels';
-import { MAX_HEARTS, TILE, WORLD_H, type Enemy, type GameEvent, type Player, type World } from './world';
+import { HURT_TIME, MAX_HEARTS, TILE, WORLD_H, type Enemy, type GameEvent, type Player, type World } from './world';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -80,6 +80,31 @@ function drawHeart(ctx: Ctx, x: number, y: number, r: number, fill: string): voi
   ctx.bezierCurveTo(x - r * 1.7, y - r * 0.2, x - r * 0.8, y - r * 1.3, x, y - r * 0.4);
   ctx.bezierCurveTo(x + r * 0.8, y - r * 1.3, x + r * 1.7, y - r * 0.2, x, y + r);
   ctx.fill();
+}
+
+/** A heart that cracks down the middle and falls apart as `k` goes from 0 to 1. */
+function drawBreakingHeart(ctx: Ctx, x: number, y: number, r: number, k: number): void {
+  const apart = Math.max(0, k - 0.25) / 0.75;
+  const swell = 1 + Math.sin(Math.min(1, k * 4) * Math.PI) * 0.35;
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * (1 - apart ** 3);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(x + side * apart * r * 0.9, y + apart * apart * r * 1.3);
+    ctx.rotate(side * apart * 0.7);
+    ctx.scale(swell, swell);
+    ctx.beginPath();
+    ctx.moveTo(side * r * 2, -r * 2);
+    for (const [dx, dy] of [[0, -2], [0, -0.55], [0.25, -0.2], [-0.25, 0.2], [0.15, 0.55], [0, 2]]) {
+      ctx.lineTo(dx * r, dy * r);
+    }
+    ctx.lineTo(side * r * 2, r * 2);
+    ctx.clip();
+    drawHeart(ctx, 0, 0, r * 1.25, '#ffffff');
+    drawHeart(ctx, 0, 0, r, '#ff3f6c');
+    ctx.restore();
+  }
+  ctx.globalAlpha = alpha;
 }
 
 function circle(ctx: Ctx, x: number, y: number, r: number, fill: string): void {
@@ -485,18 +510,25 @@ export class Renderer {
 
   private player(p: Player, world: World): void {
     const { ctx } = this;
-    if (!p.bubble && p.safeTime > 0 && !world.won) {
+    const hurt = p.hurtTime > 0 ? 1 - p.hurtTime / HURT_TIME : null;
+    if (!p.bubble && p.safeTime > 0 && hurt === null && !world.won) {
       ctx.globalAlpha = 0.65 + Math.sin(world.time * 22) * 0.3;
     }
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.scale(p.facing, 1);
+    if (hurt !== null) ctx.rotate(Math.sin(hurt * 28) * 0.22 * (1 - hurt));
     drawGirl(ctx, p.id, {
       run: p.runDistance, moving: Math.abs(p.vx) > 25, inAir: !p.grounded && !p.bubble,
-      happy: world.won || p.bubble !== null, time: world.time + (p.id === 'dark' ? 0 : 1.3),
+      happy: world.won || p.bubble !== null, hurt: hurt !== null, time: world.time + (p.id === 'dark' ? 0 : 1.3),
     });
     ctx.restore();
     ctx.globalAlpha = 1;
+    if (hurt !== null) {
+      // The lost heart jumps out above her head and breaks.
+      const rise = 1 - (1 - Math.min(1, hurt * 2)) ** 2;
+      drawBreakingHeart(ctx, p.x, p.y - p.h - 12 - rise * 34, 24, hurt);
+    }
     if (!p.bubble) return;
     const cy = p.y - p.h / 2;
     circle(ctx, p.x, cy, 50, '#cfefff66');
@@ -524,12 +556,17 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Hearts for each girl on the left, and the shared star count next to them. */
+  /** Hearts for each girl on the left, and the shared star count. */
   private hud(world: World, view: View): void {
     const { ctx } = this;
+    const gap = 23;
+    const width = 70 + MAX_HEARTS * gap;
     world.players.forEach((p, i) => {
+      const hurt = p.hurtTime > 0 ? 1 - p.hurtTime / HURT_TIME : null;
       const y = 14 + i * 50;
-      box(ctx, 14, y, 200, 42, 21, '#ffffffcc');
+      ctx.save();
+      if (hurt !== null) ctx.translate(Math.sin(hurt * 45) * 7 * (1 - hurt), 0);
+      box(ctx, 14, y, width, 42, 21, hurt !== null && hurt < 0.5 ? '#ffc4d0' : '#ffffffcc');
       ctx.save();
       ctx.beginPath();
       ctx.arc(36, y + 21, 19, 0, Math.PI * 2);
@@ -539,18 +576,23 @@ export class Renderer {
       const s = 0.6 / LOOKS[p.id].scale;
       ctx.translate(35, y + 62);
       ctx.scale(s, s);
-      drawGirl(ctx, p.id);
+      drawGirl(ctx, p.id, { hurt: hurt !== null });
       ctx.restore();
       for (let h = 0; h < MAX_HEARTS; h++) {
-        drawHeart(ctx, 74 + h * 28, y + 21, 11, h < p.hearts ? '#ff3f6c' : '#d9cfd6');
+        drawHeart(ctx, 72 + h * gap, y + 21, 9.5, h < p.hearts ? '#ff3f6c' : '#d9cfd6');
       }
+      if (hurt !== null) drawBreakingHeart(ctx, 72 + p.hearts * gap, y + 21, 15, hurt);
+      ctx.restore();
     });
-    const x = Math.min(228, view.w - 190);
-    box(ctx, x, 14, 96, 42, 21, '#ffffffcc');
-    drawStar(ctx, x + 24, 35, 13, '#ffd93b', '#f0a400');
+    // On a narrow screen the stars go below the hearts, clear of the corner buttons.
+    const narrow = view.w < 800;
+    const x = narrow ? 14 : width + 28;
+    const y = narrow ? 14 + world.players.length * 50 : 14;
+    box(ctx, x, y, 96, 42, 21, '#ffffffcc');
+    drawStar(ctx, x + 24, y + 21, 13, '#ffd93b', '#f0a400');
     ctx.fillStyle = '#4a2a4d';
     ctx.font = '700 24px ui-rounded, "Baloo 2", "Trebuchet MS", sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(world.stars), x + 46, 37);
+    ctx.fillText(String(world.stars), x + 46, y + 23);
   }
 }

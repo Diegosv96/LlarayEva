@@ -31,6 +31,7 @@ export interface Pose {
   moving?: boolean;
   inAir?: boolean;
   happy?: boolean;
+  hurt?: boolean;
   time?: number;
 }
 
@@ -144,7 +145,18 @@ export function drawGirl(ctx: CanvasRenderingContext2D, id: GirlId, pose: Pose =
 
   // Face.
   const blink = !pose.happy && time % 3.4 > 3.26;
-  if (pose.happy || blink) {
+  if (pose.hurt) {
+    // Eyes squeezed shut.
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    for (const [x, d] of [[4, 1], [15, -1]]) {
+      ctx.beginPath();
+      ctx.moveTo(x - 3 * d, -67);
+      ctx.lineTo(x + 2.5 * d, -64);
+      ctx.lineTo(x - 3 * d, -61);
+      ctx.stroke();
+    }
+  } else if (pose.happy || blink) {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.2;
     for (const x of [4, 15]) {
@@ -161,7 +173,8 @@ export function drawGirl(ctx: CanvasRenderingContext2D, id: GirlId, pose: Pose =
   ctx.strokeStyle = '#b5394f';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(10, -57, 4, 0.15 * Math.PI, 0.85 * Math.PI);
+  if (pose.hurt) ctx.arc(10, -52, 4, 1.15 * Math.PI, 1.85 * Math.PI);
+  else ctx.arc(10, -57, 4, 0.15 * Math.PI, 0.85 * Math.PI);
   ctx.stroke();
 
   arm(10, -swing, SKIN);

@@ -1,4 +1,4 @@
-import { ACTIONS, type Action, type Gamepads } from './gamepads';
+import { ACTIONS, SEATS, type Action, type Gamepads } from './gamepads';
 import type { Controls, GirlId } from './world';
 
 const KEYS: Record<GirlId, Record<string, Action>> = {
@@ -64,7 +64,7 @@ export class Input {
   }
 
   read(): Controls[] {
-    return this.girls.map((girl, player) => {
+    return this.girls.map((girl) => {
       const result: Controls = { left: false, right: false, jump: false };
       const map = this.girls.length === 1 ? SOLO_KEYS : KEYS[girl];
       for (const code of this.keys) if (map[code]) result[map[code]] = true;
@@ -72,7 +72,7 @@ export class Input {
         if (b.dataset.girl === girl) result[b.dataset.action as Action] = true;
       }
       // Alone, she can use either controller.
-      const players = this.girls.length === 1 ? [0, 1] : [player];
+      const players = this.girls.length === 1 ? [0, 1] : [SEATS.indexOf(girl)];
       for (const n of players) {
         const pad = this.gamepads.read(n);
         for (const action of ACTIONS) if (pad[action]) result[action] = true;

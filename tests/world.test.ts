@@ -51,7 +51,7 @@ describe.each(LEVELS.map((level, i) => [i + 1, level] as const))('level %i', (_n
       w.update(DT, held, VIEW);
       for (const p of w.players) {
         expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
-        expect(p.hearts).toBeGreaterThan(0);
+        expect(p.hearts).toBeGreaterThanOrEqual(p.bubble ? 0 : 1);
         expect(p.hearts).toBeLessThanOrEqual(MAX_HEARTS);
       }
     }
@@ -74,6 +74,10 @@ describe('being kind to small children', () => {
       bubbled = p.bubble !== null;
     }
     expect(bubbled).toBe(true);
+    expect(p.hearts).toBe(0);
+    expect(p.hurtTime).toBeGreaterThan(0);
+    for (let t = 0; t < 3.1; t += DT) w.update(DT, [idle()], VIEW);
+    expect(p.bubble).toBeNull();
     expect(p.hearts).toBe(MAX_HEARTS);
   });
 
@@ -87,6 +91,18 @@ describe('being kind to small children', () => {
     expect(p.hearts).toBe(MAX_HEARTS);
     expect(p.grounded).toBe(true);
     expect(p.x).toBeLessThan(7 * TILE);
+  });
+
+  it('lets a second girl join next to the first', () => {
+    const w = new World(LEVELS[0], ['blonde']);
+    play(w, 6, (p) => simpleRunner(w, p));
+    w.join('dark');
+    expect(w.players.map((p) => p.id)).toEqual(['blonde', 'dark']);
+    expect(w.cats.map((c) => c.owner)).toEqual(['blonde', 'dark']);
+    for (let t = 0; t < 1; t += DT) w.update(DT, [idle(), idle()], VIEW);
+    expect(w.players[1].bubble).toBeNull();
+    expect(w.players[1].grounded).toBe(true);
+    expect(Math.abs(w.players[0].x - w.players[1].x)).toBeLessThan(300);
   });
 
   it('squashes an enemy when landing on it', () => {

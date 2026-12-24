@@ -14,23 +14,23 @@
 
     <main id="menu">
       <h1>Llara <span>y</span> Eva</h1>
-      <div class="choices">
-        <button type="button" class="choice dark" data-girls="dark" aria-label="Jugar con la niña morena">
-          <canvas data-girls="dark" width="330" height="310"></canvas>
-          <span class="keys"><kbd>A</kbd><kbd>D</kbd><kbd>W</kbd></span>
-        </button>
-        <button type="button" class="choice both" data-girls="dark blonde" aria-label="Jugar las dos juntas">
-          <canvas data-girls="dark blonde" width="620" height="310"></canvas>
-          <span class="keys two">
-            <span><kbd>A</kbd><kbd>D</kbd><kbd>W</kbd></span>
-            <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd></span>
+      <button type="button" id="play" aria-label="Jugar">
+        <span class="cast">
+          <span class="card" data-girl="dark">
+            <canvas data-girls="dark" width="330" height="310"></canvas>
+            <span class="keys"><kbd>A</kbd><kbd>D</kbd><kbd>W</kbd></span>
           </span>
-        </button>
-        <button type="button" class="choice blonde" data-girls="blonde" aria-label="Jugar con la niña rubia">
-          <canvas data-girls="blonde" width="330" height="310"></canvas>
-          <span class="keys"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd></span>
-        </button>
-      </div>
+          <span class="card" data-girl="blonde">
+            <canvas data-girls="blonde" width="330" height="310"></canvas>
+            <span class="keys"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd></span>
+          </span>
+        </span>
+        <span class="go">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+          Jugar
+        </span>
+      </button>
+      <p id="join-hint"></p>
       <fieldset class="levels">
         <legend>Nivel</legend>
         <label><input type="radio" name="level" value="0" checked /><span>1</span></label>

@@ -5,7 +5,7 @@ import { buildGrid, ROWS, type LevelDef } from './levels';
 
 export const TILE = 48;
 export const WORLD_H = ROWS * TILE;
-export const MAX_HEARTS = 5;
+export const MAX_HEARTS = 10;
 
 const GRAVITY = 2000;
 const JUMP_SPEED = 815; // about 3.4 tiles high
@@ -15,6 +15,7 @@ const MAX_FALL = 850;
 const COYOTE_TIME = 0.14; // can still jump just after leaving an edge
 const JUMP_BUFFER = 0.18; // a jump pressed just before landing still counts
 const SAFE_TIME = 2.5; // seconds without damage after being hit
+export const HURT_TIME = 1; // length of the animation when a heart is lost
 const APPEAR_TIME = 0.8; // enemies are harmless while they pop up
 const LAG_TIME = 0.8;
 
@@ -47,6 +48,8 @@ export interface Bubble {
   fromY: number;
   toX: number;
   toY: number;
+  /** Gives all the hearts back when it pops. */
+  refill: boolean;
 }
 
 export interface Player extends Body {
@@ -54,6 +57,8 @@ export interface Player extends Body {
   facing: 1 | -1;
   hearts: number;
   safeTime: number;
+  /** Counts down from HURT_TIME after losing a heart. */
+  hurtTime: number;
   coyote: number;
   buffer: number;
   jumpHeld: boolean;
@@ -124,11 +129,22 @@ export class World {
     this.cats = this.players.map((p) => new Cat(p.id, p));
   }
 
+  /** Lets a second girl drop in next to the first in the middle of a game. */
+  join(id: GirlId): void {
+    const friend = this.players[0];
+    const p = this.makePlayer(id, friend.safeX);
+    p.y = p.safeY = friend.safeY;
+    p.safeTime = SAFE_TIME;
+    this.players.push(p);
+    this.cats.push(new Cat(id, p));
+    this.emit('pop', p.x, p.y - p.h / 2);
+  }
+
   private makePlayer(id: GirlId, x: number): Player {
     const y = (ROWS - 2) * TILE;
     return {
       id, x, y, vx: 0, vy: 0, w: 30, h: GIRL_HEIGHT[id], grounded: true,
-      facing: 1, hearts: MAX_HEARTS, safeTime: 0, coyote: 0, buffer: 0,
+      facing: 1, hearts: MAX_HEARTS, safeTime: 0, hurtTime: 0, coyote: 0, buffer: 0,
       jumpHeld: false, runDistance: 0, lag: 0, safeX: x, safeY: y, bubble: null,
     };
   }
@@ -178,6 +194,7 @@ export class World {
       else this.bumps.set(key, t - dt);
     }
     this.players.forEach((p, i) => {
+      p.hurtTime = Math.max(0, p.hurtTime - dt);
       if (p.bubble) this.updateBubble(p, p.bubble, dt);
       else this.updatePlayer(p, controls[i], dt);
     });
@@ -242,7 +259,7 @@ export class World {
     const spot = friend && (toFriend || p.safeX < this.cameraX + TILE) ? friend : p;
     p.bubble = {
       t: 0, duration, fromX: p.x, fromY: Math.min(p.y, WORLD_H),
-      toX: spot.safeX, toY: spot.safeY,
+      toX: spot.safeX, toY: spot.safeY, refill: p.hearts === 0,
     };
     p.vx = p.vy = p.lag = 0;
     p.grounded = false;
@@ -257,6 +274,7 @@ export class World {
     p.y = b.fromY + (b.toY - b.fromY) * ease - Math.sin(Math.PI * k) * 110;
     if (k < 1) return;
     p.bubble = null;
+    if (b.refill) p.hearts = MAX_HEARTS;
     p.safeX = b.toX;
     p.safeY = b.toY;
     p.safeTime = SAFE_TIME;
@@ -312,10 +330,10 @@ export class World {
       } else if (p.safeTime === 0) {
         p.hearts--;
         p.safeTime = SAFE_TIME;
+        p.hurtTime = HURT_TIME;
         e.dir = e.x > p.x ? 1 : -1;
         this.emit('hurt', p.x, p.y - p.h / 2);
-        if (p.hearts <= 0) {
-          p.hearts = MAX_HEARTS;
+        if (p.hearts === 0) {
           this.rescue(p, 3);
           return;
         }
