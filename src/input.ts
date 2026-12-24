@@ -1,6 +1,5 @@
+import { ACTIONS, type Action, type Gamepads } from './gamepads';
 import type { Controls, GirlId } from './world';
-
-type Action = keyof Controls;
 
 const KEYS: Record<GirlId, Record<string, Action>> = {
   dark: { KeyA: 'left', KeyD: 'right', KeyW: 'jump' },
@@ -16,13 +15,13 @@ const ICONS: Record<Action, string> = {
 };
 const LABELS: Record<Action, string> = { left: 'Izquierda', right: 'Derecha', jump: 'Saltar' };
 
-/** Keyboard and touch buttons, both turned into left/right/jump for each girl. */
+/** Keyboard, controllers and touch buttons, all turned into left/right/jump for each girl. */
 export class Input {
   private girls: GirlId[] = [];
   private readonly keys = new Set<string>();
   private readonly touches = new Map<number, HTMLElement>();
 
-  constructor(private readonly pad: HTMLElement) {
+  constructor(private readonly pad: HTMLElement, private readonly gamepads: Gamepads) {
     addEventListener('keydown', (e) => {
       if (this.girls.length === 0 || !(e.code in SOLO_KEYS)) return;
       e.preventDefault();
@@ -65,12 +64,18 @@ export class Input {
   }
 
   read(): Controls[] {
-    return this.girls.map((girl) => {
+    return this.girls.map((girl, player) => {
       const result: Controls = { left: false, right: false, jump: false };
       const map = this.girls.length === 1 ? SOLO_KEYS : KEYS[girl];
       for (const code of this.keys) if (map[code]) result[map[code]] = true;
       for (const b of this.touches.values()) {
         if (b.dataset.girl === girl) result[b.dataset.action as Action] = true;
+      }
+      // Alone, she can use either controller.
+      const players = this.girls.length === 1 ? [0, 1] : [player];
+      for (const n of players) {
+        const pad = this.gamepads.read(n);
+        for (const action of ACTIONS) if (pad[action]) result[action] = true;
       }
       return result;
     });
