@@ -1,3 +1,4 @@
+import { Cat } from './cats';
 import { buildGrid, ROWS, type LevelDef } from './levels';
 
 /** Game rules only: no drawing, no sound, no browser. That keeps it testable. */
@@ -100,6 +101,8 @@ export class World {
   readonly width: number;
   readonly theme: LevelDef['theme'];
   readonly players: Player[];
+  /** One per player, in the same order. They only keep the girls company. */
+  readonly cats: Cat[];
   readonly enemies: Enemy[] = [];
   readonly pickups: Pickup[] = [];
   /** Seconds left of each block's bump animation, keyed by "col,row". */
@@ -117,7 +120,8 @@ export class World {
     this.width = this.cols * TILE;
     this.theme = level.theme;
     this.readObjects();
-    this.players = girls.map((id, i) => this.makePlayer(id, 150 + i * 70));
+    this.players = girls.map((id, i) => this.makePlayer(id, 150 + i * 110));
+    this.cats = this.players.map((p) => new Cat(p.id, p));
   }
 
   private makePlayer(id: GirlId, x: number): Player {
@@ -177,6 +181,7 @@ export class World {
       if (p.bubble) this.updateBubble(p, p.bubble, dt);
       else this.updatePlayer(p, controls[i], dt);
     });
+    this.players.forEach((p, i) => this.cats[i].update(p, dt));
     for (const e of this.enemies) this.updateEnemy(e, dt);
     this.moveCamera(viewW, dt);
     if (!this.won) this.checkGoal();

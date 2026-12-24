@@ -1,3 +1,4 @@
+import { drawCat, type Cat } from './cats';
 import { drawGirl, LOOKS } from './girls';
 import { ROWS, type ThemeName } from './levels';
 import { MAX_HEARTS, TILE, WORLD_H, type Enemy, type GameEvent, type Player, type World } from './world';
@@ -153,7 +154,10 @@ export class Renderer {
     for (const e of world.enemies) {
       if (e.x > cam - 60 && e.x < cam + view.w + 60) this.enemy(e, world.time);
     }
-    if (playing) for (const p of [...world.players].reverse()) this.player(p, world);
+    if (playing) {
+      for (const cat of world.cats) this.cat(cat, world.time);
+      for (const p of [...world.players].reverse()) this.player(p, world);
+    }
     this.drawParticles(dt);
     ctx.restore();
     if (playing) this.hud(world, view);
@@ -465,6 +469,18 @@ export class Renderer {
     ctx.restore();
     this.eyes(9, 20, -21, 5);
     this.frown(15, -11);
+  }
+
+  private cat(cat: Cat, time: number): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(cat.x, cat.y);
+    ctx.scale(cat.facing, 1);
+    drawCat(ctx, cat.owner, {
+      run: cat.runDistance, moving: cat.moving, inAir: !cat.grounded, sitting: cat.rest > 0.4,
+      time: time + (cat.owner === 'dark' ? 0 : 1.7),
+    });
+    ctx.restore();
   }
 
   private player(p: Player, world: World): void {

@@ -1,7 +1,9 @@
 import './style.css';
 import { Sound } from './audio';
+import { drawCat } from './cats';
 import { ControllerSetup } from './controller-setup';
 import { browserPads, Gamepads } from './gamepads';
+import { Fullscreen, ScreenAwake } from './screen';
 import { drawGirl } from './girls';
 import { Input } from './input';
 import { LEVELS } from './levels';
@@ -28,6 +30,8 @@ const pad = el('pad');
 
 const gamepads = new Gamepads(browserPads);
 const setup = new ControllerSetup(el<HTMLDialogElement>('setup'), gamepads);
+new Fullscreen(el('fullscreen'));
+const awake = new ScreenAwake();
 const input = new Input(pad, gamepads);
 const sound = new Sound();
 const renderer = new Renderer(ctx);
@@ -71,6 +75,7 @@ function setPlaying(value: boolean): void {
   menu.hidden = value;
   homeButton.hidden = !value;
   document.body.classList.toggle('playing', value);
+  awake.set(value);
   if (value) input.start(girls);
   else input.stop();
   resize();
@@ -138,7 +143,10 @@ function paintPortraits(): void {
       g.translate(c.width * ((i + 0.5) / who.length), c.height - 14);
       g.scale(3.5, 3.5);
       if (who.length === 2 && i === 1) g.scale(-1, 1);
+      g.translate(-12, 0);
       drawGirl(g, id);
+      g.translate(34, 0);
+      drawCat(g, id, { sitting: true });
       g.restore();
     });
   }

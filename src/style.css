@@ -69,7 +69,7 @@ button {
 
 h1 {
   margin: 0;
-  font-size: clamp(38px, min(11vh, 11vw), 96px);
+  font-size: clamp(38px, min(11vh, 11vw), 140px);
   line-height: 1;
   color: #fff;
   -webkit-text-stroke: 0.14em var(--ink);
@@ -114,7 +114,7 @@ h1 span {
 .choice.both { --accent: var(--both); }
 
 .choice canvas {
-  height: min(33vh, 27vw, 270px);
+  height: min(33vh, 21vw, 420px);
 }
 
 .keys {
@@ -364,6 +364,8 @@ kbd {
   fill: var(--ink);
 }
 
+.enter,
+.leave,
 .waves,
 .cross {
   fill: none;
@@ -372,11 +374,14 @@ kbd {
   stroke-linecap: round;
 }
 
+.leave,
+.active .enter,
 .cross,
 .muted .waves {
   display: none;
 }
 
+.active .leave,
 .muted .cross {
   display: inline;
 }
