@@ -7,11 +7,16 @@ const ASK: Record<Action, string> = {
 interface Lesson {
   player: number;
   id: string;
-  rest: PadState;
+  /** How the controller looks untouched. Null until every button has been let go. */
+  rest: PadState | null;
   found: Partial<Bindings>;
   /** Waiting for the last control to be let go. */
   release: boolean;
+  /** Seconds since the last answer. */
+  waited: number;
 }
+
+const GIVE_UP = 15; // seconds without an answer
 
 const copy = (p: PadState): PadState => ({
   index: p.index, id: p.id, mapping: p.mapping, axes: [...p.axes],
@@ -49,16 +54,22 @@ export class ControllerSetup {
 
   private start(player: number): void {
     const pad = this.pads.pad(player);
-    if (pad) this.lesson = { player, id: pad.id, rest: copy(pad), found: {}, release: false };
+    if (pad) this.lesson = { player, id: pad.id, rest: null, found: {}, release: false, waited: 0 };
+  }
+
+  /** While it is learning, presses are answers and must not move around the window. */
+  get learning(): boolean {
+    return this.lesson !== null;
   }
 
   /** Call every frame, after the controllers have been polled. */
-  update(): void {
+  update(dt: number): void {
     if (!this.dialog.open) return;
-    this.teach();
+    this.teach(dt);
     this.rows.forEach((row, player) => {
       const pad = this.pads.pad(player);
       row.classList.toggle('joined', pad !== null);
+      row.classList.toggle('teaching', this.lesson?.player === player);
       row.querySelector('.pad-name')!.textContent = pad ? pad.id : 'Pulsa un botón del mando';
       const now = this.pads.read(player);
       for (const action of ACTIONS) {
@@ -69,16 +80,21 @@ export class ControllerSetup {
     const next = this.lesson && ACTIONS.find((a) => !this.lesson!.found[a]);
     this.message.textContent = !this.lesson
       ? 'Prueba los botones: las flechas se encienden. Si no coinciden, pulsa «Enseñar botones».'
-      : this.lesson.release ? 'Suelta el botón…' : ASK[next ?? 'jump'];
+      : this.lesson.release || !this.lesson.rest ? 'Suelta el botón…' : ASK[next ?? 'jump'];
     this.message.classList.toggle('asking', this.lesson !== null);
   }
 
-  private teach(): void {
+  private teach(dt: number): void {
     const lesson = this.lesson;
     if (!lesson) return;
     const pad = this.pads.pad(lesson.player);
-    if (!pad || pad.id !== lesson.id) {
-      this.lesson = null; // unplugged
+    lesson.waited += dt;
+    if (!pad || pad.id !== lesson.id || lesson.waited > GIVE_UP) {
+      this.lesson = null; // unplugged, or nobody is answering
+      return;
+    }
+    if (!lesson.rest) {
+      if (!pad.buttons.some((b) => b.pressed)) lesson.rest = copy(pad);
       return;
     }
     const moved = detectBinding(lesson.rest, pad);
@@ -98,5 +114,6 @@ export class ControllerSetup {
     if (used) return; // the same control twice can't be right
     lesson.found[action] = moved;
     lesson.release = true;
+    lesson.waited = 0;
   }
 }

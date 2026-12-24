@@ -42,6 +42,24 @@ button {
   outline-offset: 3px;
 }
 
+/* What a controller is pointing at. */
+.pad-focus {
+  outline: 7px solid #ffd93b;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 4px var(--ink), 0 0 0 15px var(--ink) !important;
+  animation: point 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes point {
+  to {
+    scale: 1.04;
+  }
+}
+
+.levels .pad-focus {
+  border-radius: 50%;
+}
+
 #game {
   position: fixed;
   inset: 0;
@@ -81,40 +99,70 @@ h1 span {
   color: #ffd93b;
 }
 
-.choices {
-  display: flex;
-  justify-content: center;
-  gap: clamp(8px, 2vw, 24px);
-}
-
-.choice {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: clamp(6px, 1.5vh, 14px) clamp(4px, 1.2vw, 14px);
+#play {
+  padding: clamp(6px, 1.5vh, 16px) clamp(10px, 2vw, 28px);
   background: #fff;
-  border-radius: 28px;
-  border: 5px solid var(--accent);
-  box-shadow: 0 7px 0 var(--accent);
+  border: 5px solid var(--both);
+  border-radius: 32px;
+  box-shadow: 0 7px 0 var(--both);
   transition: transform 0.12s;
 }
 
-.choice:hover {
+#play:hover {
   transform: translateY(-4px);
 }
 
-.choice:active {
+#play:active {
   transform: translateY(5px);
-  box-shadow: 0 2px 0 var(--accent);
 }
 
-.choice.dark { --accent: var(--dark-girl); }
-.choice.blonde { --accent: var(--blonde-girl); }
-.choice.both { --accent: var(--both); }
+.cast {
+  display: flex;
+  justify-content: center;
+}
 
-.choice canvas {
-  height: min(33vh, 21vw, 420px);
+.card {
+  animation: arrive-card 0.4s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+@keyframes arrive-card {
+  from {
+    scale: 0.3;
+  }
+}
+
+.card canvas {
+  display: block;
+  height: min(31vh, 38vw, 420px);
+}
+
+.go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 24px;
+  font-size: clamp(22px, 4.2vh, 40px);
+  font-weight: 800;
+  color: #fff;
+  background: #7450e8;
+  border-radius: 999px;
+}
+
+.go svg {
+  width: 1.3em;
+  fill: #fff;
+}
+
+#join-hint {
+  margin: 0;
+  padding: 4px 16px;
+  font-size: clamp(14px, 2.6vh, 24px);
+  font-weight: 700;
+  text-align: center;
+  background: #ffffffb3;
+  border-radius: 999px;
 }
 
 .keys {
@@ -128,15 +176,6 @@ h1 span {
   font-size: clamp(13px, 1.8vw, 20px);
 }
 
-.keys.two {
-  justify-content: space-around;
-}
-
-.keys.two span {
-  display: flex;
-  gap: 4px;
-}
-
 kbd {
   min-width: 30px;
   padding: 3px 7px;
@@ -148,6 +187,7 @@ kbd {
   box-shadow: 0 2px 0 #cbbfd0;
 }
 
+.with-controllers .keys,
 .touch .keys {
   display: none;
 }
@@ -270,6 +310,10 @@ kbd {
   padding: 10px;
   background: #f6f1f8;
   border-radius: 20px;
+}
+
+#setup li.teaching {
+  outline: 4px solid var(--both);
 }
 
 #setup li canvas {
@@ -475,8 +519,10 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pad-focus,
   #banner,
-  .choice {
+  #play,
+  .card {
     animation: none;
     transition: none;
   }

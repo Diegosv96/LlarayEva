@@ -2,11 +2,12 @@ import './style.css';
 import { Sound } from './audio';
 import { drawCat } from './cats';
 import { ControllerSetup } from './controller-setup';
-import { browserPads, Gamepads } from './gamepads';
+import { browserPads, Gamepads, SEATS } from './gamepads';
 import { Fullscreen, ScreenAwake } from './screen';
 import { drawGirl } from './girls';
 import { Input } from './input';
 import { LEVELS } from './levels';
+import { MenuNav, type Screen } from './menu-nav';
 import { Renderer, type View } from './render';
 import { World, WORLD_H, TILE, type GirlId } from './world';
 
@@ -81,10 +82,28 @@ function setPlaying(value: boolean): void {
   resize();
 }
 
-function startGame(chosen: GirlId[], fromLevel: number): void {
+/** One girl for each controller. Without controllers, both of them share the keyboard. */
+function whoPlays(): GirlId[] {
+  return gamepads.count > 0 ? gamepads.joined : [...SEATS];
+}
+
+/** A girl whose controller joins during a game appears next to her friend. */
+function dropIn(): void {
+  if (!playing || world.won) return;
+  for (const id of gamepads.joined) {
+    if (girls.includes(id)) continue;
+    girls = [...girls, id];
+    world.join(id);
+    input.start(girls);
+    resize();
+  }
+}
+
+function startGame(): void {
   sound.unlock();
-  girls = chosen;
-  loadLevel(fromLevel, 0);
+  girls = whoPlays();
+  const picked = menu.querySelector<HTMLInputElement>('input[name="level"]:checked');
+  loadLevel(Number(picked?.value ?? 0), 0);
   setPlaying(true);
 }
 
@@ -124,14 +143,56 @@ function frame(now: number): void {
   previous = now;
   pending += elapsed;
   gamepads.poll();
-  setup.update();
-  el('controller-count').textContent = String(gamepads.count);
+  setup.update(elapsed);
+  dropIn();
+  nav.update(elapsed);
+  showWhoPlays();
   while (pending >= STEP) {
     update(STEP);
     pending -= STEP;
   }
   renderer.draw(world, view, elapsed, playing);
   requestAnimationFrame(frame);
+}
+
+/** What the controllers can choose right now. */
+function currentScreen(): Screen | null {
+  const all = (from: HTMLElement, selector: string) => [...from.querySelectorAll<HTMLElement>(selector)];
+  const dialog = el<HTMLDialogElement>('setup');
+  if (dialog.open) {
+    if (setup.learning) return { rows: [], first: null };
+    const rows = [...all(dialog, 'li'), ...all(dialog, '.setup-end')].map((row) => all(row, 'button'));
+    return { rows, first: dialog.querySelector<HTMLElement>('.close') };
+  }
+  if (!playing) {
+    return {
+      rows: [
+        all(document.body, '.corner button'), [el('play')], all(menu, '.levels label'), [el('controllers')],
+      ],
+      first: el('play'),
+    };
+  }
+  // A moment's wait, so that nobody skips the final party by still jumping.
+  const again = el('again');
+  return world.won && !again.hidden && partyTime > 2 ? { rows: [[again]], first: again } : null;
+}
+const nav = new MenuNav(gamepads, currentScreen, showMenu);
+
+/** Keeps the menu in step with the controllers. */
+function showWhoPlays(): void {
+  if (playing) return;
+  const count = gamepads.count;
+  const who = whoPlays();
+  el('controller-count').textContent = String(count);
+  for (const card of el('play').querySelectorAll<HTMLElement>('[data-girl]')) {
+    card.hidden = !who.includes(card.dataset.girl as GirlId);
+  }
+  menu.classList.toggle('with-controllers', count > 0);
+  el('join-hint').textContent = [
+    'Pulsa un botón de cada mando para entrar, o jugad con el teclado',
+    'Para jugar dos, pulsa un botón del otro mando',
+    '¡Listas las dos!',
+  ][count];
 }
 
 function paintPortraits(): void {
@@ -152,13 +213,7 @@ function paintPortraits(): void {
   }
 }
 
-for (const b of menu.querySelectorAll<HTMLButtonElement>('button[data-girls]')) {
-  b.addEventListener('click', () => {
-    const chosen = b.dataset.girls!.split(' ') as GirlId[];
-    const picked = menu.querySelector<HTMLInputElement>('input[name="level"]:checked');
-    startGame(chosen, Number(picked?.value ?? 0));
-  });
-}
+el('play').addEventListener('click', startGame);
 el('controllers').addEventListener('click', () => setup.open());
 homeButton.addEventListener('click', showMenu);
 el('again').addEventListener('click', showMenu);
@@ -182,6 +237,8 @@ const setTouch = (value: boolean) => {
 addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch' && !touch) setTouch(true);
 });
+// A game started from a controller may have no sound until the first key or click.
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => playing && sound.unlock());
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('resize', resize);
 

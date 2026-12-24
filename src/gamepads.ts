@@ -1,4 +1,4 @@
-import type { Controls } from './world';
+import type { Controls, GirlId } from './world';
 
 /** The part of the browser's Gamepad object that the game uses. */
 export interface PadState {
@@ -57,6 +57,37 @@ export function readPad(pad: PadState, learned?: Bindings): Controls {
   };
 }
 
+export interface MenuButtons {
+  left: boolean;
+  right: boolean;
+  up: boolean;
+  down: boolean;
+  ok: boolean;
+  start: boolean;
+}
+
+/** Reads a controller for the menus. Up and down are extra: some learned D-pads can't tell us them. */
+export function readMenuPad(pad: PadState, learned?: Bindings): MenuButtons {
+  const { left, right, jump } = readPad(pad, learned);
+  const standard = pad.mapping === 'standard';
+  const pressed = (i: number) => pad.buttons[i]?.pressed ?? false;
+  const start = pressed(9) && !(learned?.jump.type === 'button' && learned.jump.index === 9);
+  const side = learned?.left;
+  const axis = side?.type === 'stick' ? side.index + 1 : 1;
+  const hat = side?.type === 'hat' ? side.index : HAT_AXIS;
+  const y = pad.axes[axis] ?? 0;
+  const useHat = !standard && !(left || right);
+  // Up is where the hat's values start and end, so its two neighbours are far apart: only accept it exactly.
+  const hatValue = pad.axes[hat] ?? 0;
+  return {
+    left, right,
+    up: y < -STICK_ON || (standard && pressed(12)) || (useHat && Math.abs(hatValue + 1) < 0.1),
+    down: y > STICK_ON || (standard && pressed(13)) || (useHat && Math.abs(hatValue - 0.143) < 0.1),
+    ok: jump || start,
+    start,
+  };
+}
+
 /** Finds which control moved since `rest`, or null while nothing has. */
 export function detectBinding(rest: PadState, now: PadState): Binding | null {
   const button = now.buttons.findIndex((b, i) => b.pressed && !rest.buttons[i]?.pressed);
@@ -73,6 +104,9 @@ export function detectBinding(rest: PadState, now: PadState): Binding | null {
 }
 
 const STORAGE_KEY = 'controllers';
+
+/** Controller 1 is the dark-haired girl's, and controller 2 the blonde girl's. */
+export const SEATS: GirlId[] = ['dark', 'blonde'];
 
 /** Knows which controller belongs to which player, and the learned buttons of each model. */
 export class Gamepads {
@@ -104,6 +138,11 @@ export class Gamepads {
     return this.pads.find((p) => p.index === this.slots[player]) ?? null;
   }
 
+  /** The girls who have a controller. */
+  get joined(): GirlId[] {
+    return SEATS.filter((_, i) => this.slots[i] !== null);
+  }
+
   get count(): number {
     return this.slots.filter((s) => s !== null).length;
   }
@@ -111,6 +150,13 @@ export class Gamepads {
   read(player: number): Controls {
     const pad = this.pad(player);
     return pad ? readPad(pad, this.learned[pad.id]) : { left: false, right: false, jump: false };
+  }
+
+  readMenu(player: number): MenuButtons {
+    const pad = this.pad(player);
+    return pad
+      ? readMenuPad(pad, this.learned[pad.id])
+      : { left: false, right: false, up: false, down: false, ok: false, start: false };
   }
 
   swap(): void {

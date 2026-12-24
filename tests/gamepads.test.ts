@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectBinding, Gamepads, readPad, type Bindings, type PadState } from '../src/gamepads';
+import { detectBinding, Gamepads, readMenuPad, readPad, type Bindings, type PadState } from '../src/gamepads';
 
 const HAT = { rest: 1.286, left: 0.714, right: -0.429, upLeft: 1, upRight: -0.714, up: -1, down: 0.143 };
 
@@ -23,6 +23,22 @@ describe('reading a controller', () => {
     for (const v of [HAT.left, HAT.upLeft]) expect(readPad(hat(v))).toMatchObject({ left: true, right: false });
     for (const v of [HAT.right, HAT.upRight]) expect(readPad(hat(v))).toMatchObject({ left: false, right: true });
     for (const v of [HAT.rest, HAT.up, HAT.down, 0]) expect(readPad(hat(v))).toMatchObject({ left: false, right: false });
+  });
+});
+
+describe('reading a controller for the menus', () => {
+  it('finds up and down on every kind of D-pad', () => {
+    expect(readMenuPad(pad({ mapping: 'standard', down: [12] }))).toMatchObject({ up: true, down: false, ok: false });
+    expect(readMenuPad(pad({ mapping: 'standard', down: [13] }))).toMatchObject({ up: false, down: true, ok: false });
+    expect(readMenuPad(pad({ axes: [0, -1] }))).toMatchObject({ up: true, down: false });
+    expect(readMenuPad(hat(HAT.up))).toMatchObject({ up: true, down: false, left: false, right: false });
+    expect(readMenuPad(hat(HAT.down))).toMatchObject({ up: false, down: true, left: false, right: false });
+    for (const v of [HAT.rest, 0]) expect(readMenuPad(hat(v))).toMatchObject({ up: false, down: false });
+  });
+
+  it('chooses with any button, and with Start', () => {
+    expect(readMenuPad(pad({ mapping: 'standard', down: [2] }))).toMatchObject({ ok: true, start: false });
+    expect(readMenuPad(pad({ mapping: 'standard', down: [9] }))).toMatchObject({ ok: true, start: true });
   });
 });
 
