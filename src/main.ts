@@ -8,7 +8,7 @@ import { drawGirl } from './girls';
 import { Input } from './input';
 import { LEVELS } from './levels';
 import { MenuNav, type Screen } from './menu-nav';
-import { Renderer, type View } from './render';
+import { isChristmas, Renderer, type View } from './render';
 import { World, WORLD_H, TILE, type GirlId } from './world';
 
 const STEP = 1 / 60;
@@ -205,7 +205,7 @@ function paintPortraits(): void {
       g.scale(3.5, 3.5);
       if (who.length === 2 && i === 1) g.scale(-1, 1);
       g.translate(-12, 0);
-      drawGirl(g, id);
+      drawGirl(g, id, { festive: isChristmas(new Date()) });
       g.translate(34, 0);
       drawCat(g, id, { sitting: true });
       g.restore();

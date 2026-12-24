@@ -27,9 +27,12 @@ any button to choose. Holding **Start** for a second and a half during a game go
 If an unofficial controller has its buttons mixed up, open **Mandos** in the menu and choose
 **Enseñar botones**. The game asks for left, right and jump, and remembers them for that model.
 
-- Each girl has 10 hearts. Touching a baddie breaks one, and jumping on it squashes it.
+- Each girl has 7 hearts. Touching a baddie breaks one, and jumping on it squashes it.
 - Falling in the water costs nothing: a bubble carries her back.
-- Losing every heart does not end the game. She floats back with all 10.
+- Losing every heart does not end the game. She floats back with all 7.
+- Presents hold a surprise for both girls: rainbow power, giant size or a rain of stars.
+- Mushrooms throw them up high, and on the Moon everybody jumps higher.
+- From December to 6 January the girls wear Christmas hats.
 - A girl who is left behind is carried to her friend.
 
 Each girl has a cat that follows her everywhere: a brown one and an orange one. Nothing can hurt them.

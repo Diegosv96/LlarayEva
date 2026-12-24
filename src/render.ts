@@ -1,7 +1,10 @@
 import { drawCat, type Cat } from './cats';
 import { drawGirl, LOOKS } from './girls';
 import { ROWS, type ThemeName } from './levels';
-import { HURT_TIME, MAX_HEARTS, TILE, WORLD_H, type Enemy, type GameEvent, type Player, type World } from './world';
+import {
+  HURT_TIME, MAX_HEARTS, POWER_TIME, TILE, WORLD_H,
+  type Enemy, type GameEvent, type Mushroom, type Player, type World,
+} from './world';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -33,6 +36,21 @@ const THEMES: Record<ThemeName, Theme> = {
     sky: ['#27356f', '#8ea6dc'], sun: '#f6f3d4', far: '#6d83bd', near: '#5870ad',
     grass: '#ffffff', grassShade: '#cfe0f7', soil: '#7f8fc0', soilSpot: '#6d7dae',
     water: '#2c4f9e', cloud: '#dfe8fb',
+  },
+  candy: {
+    sky: ['#ffa9d6', '#fff0f8'], sun: '#fff3b8', far: '#e9b8ee', near: '#d795df',
+    grass: '#ff86bd', grassShade: '#e95f9f', soil: '#8a5340', soilSpot: '#b97a5f',
+    water: '#7a4bd0', cloud: '#ffffff',
+  },
+  forest: {
+    sky: ['#12303f', '#3f7f77'], sun: '#eef6d0', far: '#2b6160', near: '#1f4c4c',
+    grass: '#4fa35a', grassShade: '#357c45', soil: '#5b4436', soilSpot: '#4a362a',
+    water: '#1d6f8f', cloud: '#9cc7bd',
+  },
+  moon: {
+    sky: ['#0d0b2b', '#3b2a6b'], sun: '#5fb4ff', far: '#4a3f86', near: '#393070',
+    grass: '#e4e1ee', grassShade: '#bcb7d3', soil: '#9691b5', soilSpot: '#7f79a3',
+    water: '#1a1147', cloud: '#7d6fc0',
   },
 };
 
@@ -121,8 +139,15 @@ function box(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, fi
   ctx.fill();
 }
 
+export function isChristmas(day: Date): boolean {
+  return day.getMonth() === 11 || (day.getMonth() === 0 && day.getDate() <= 6);
+}
+
 export class Renderer {
   private particles: Particle[] = [];
+
+  /** From December until the Three Kings, the girls wear Christmas hats. */
+  private readonly festive = isChristmas(new Date());
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -136,6 +161,8 @@ export class Renderer {
       if (e.kind === 'star') this.burst(e, 8, ['#ffd93b', '#fff3b0'], true);
       if (e.kind === 'heart') this.burst(e, 10, ['#ff5d7d', '#ffc1cd'], false);
       if (e.kind === 'stomp') this.burst(e, 12, ['#ffffff', '#ffd93b', '#c79bff'], true);
+      if (e.kind === 'gift') this.burst(e, 22, ['#ff4f7b', '#ffd93b', '#20b8c9', '#8f6bff', '#5cc04a'], true);
+      if (e.kind === 'boing') this.burst(e, 7, ['#ffffff', '#ffb3c1'], false);
       if (e.kind === 'hurt') this.burst(e, 8, ['#ffffff', '#ff8aa0'], false);
       if (e.kind === 'splash') this.burst(e, 18, ['#bfe6ff', '#6fbff5'], false);
       if (e.kind === 'pop') this.burst(e, 10, ['#e8f8ff', '#a6ddff'], false);
@@ -175,6 +202,7 @@ export class Renderer {
     this.water(world, theme, cam, view);
     this.house(world);
     this.tiles(world, theme, cam, view);
+    for (const m of world.mushrooms) if (m.x > cam - 60 && m.x < cam + view.w + 60) this.mushroom(m);
     this.pickups(world, cam, view);
     for (const e of world.enemies) {
       if (e.x > cam - 60 && e.x < cam + view.w + 60) this.enemy(e, world.time);
@@ -197,7 +225,7 @@ export class Renderer {
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, view.w, view.h);
 
-    if (world.theme === 'snow') {
+    if (['snow', 'forest', 'moon'].includes(world.theme)) {
       for (let i = 0; i < 40; i++) {
         const x = (i * 197) % view.w;
         const y = ((i * 89) % 330) + 8;
@@ -207,6 +235,18 @@ export class Renderer {
     const sunX = view.w * 0.78;
     circle(ctx, sunX, top + 130, 66, theme.sun + '44');
     circle(ctx, sunX, top + 130, 46, theme.sun);
+
+    if (world.theme === 'moon') {
+      // The Earth, seen from the Moon.
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sunX, top + 130, 46, 0, Math.PI * 2);
+      ctx.clip();
+      for (const [x, y, r] of [[-22, -18, 19], [-6, 8, 15], [26, -6, 17], [14, 34, 13]]) {
+        circle(ctx, sunX + x, top + 130 + y, r, '#6fcf7a');
+      }
+      ctx.restore();
+    }
 
     const repeat = (step: number, speed: number, draw: (x: number, i: number) => void) => {
       const first = Math.floor((cam * speed) / step) - 1;
@@ -232,6 +272,18 @@ export class Renderer {
     repeat(300, 0.25, (x, i) => hill(x, base, 230, 230 + (Math.abs(i * 53) % 90), theme.far));
     repeat(240, 0.45, (x, i) => hill(x, base, 180, 150 + (Math.abs(i * 37) % 60), theme.near));
 
+    if (world.theme === 'forest') {
+      // Fireflies.
+      for (let i = 0; i < 22; i++) {
+        const drift = i * 173 + Math.sin(world.time * 0.7 + i) * 40 - cam * 0.7;
+        const x = ((drift % view.w) + view.w) % view.w;
+        const y = top + 210 + ((i * 97) % 240) + Math.sin(world.time * 1.3 + i * 2) * 18;
+        ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.sin(world.time * 2 + i * 1.7));
+        circle(ctx, x, y, 9, '#eaff8f44');
+        circle(ctx, x, y, 3.5, '#f3ffb0');
+      }
+      ctx.globalAlpha = 1;
+    }
     if (world.theme === 'snow') {
       for (let i = 0; i < 50; i++) {
         const x = (((i * 131 + Math.sin(world.time + i) * 20 - cam * 0.6) % view.w) + view.w) % view.w;
@@ -287,6 +339,22 @@ export class Renderer {
           const [edge, face] = cell === 'B' ? ['#b5603c', '#e08a5b'] : ['#a99a8a', '#cdbfae'];
           box(ctx, x + 1, y + 1, TILE - 2, TILE - 2, 9, edge);
           box(ctx, x + 4, y + 4, TILE - 8, TILE - 12, 7, face);
+        } else if (cell === 'G') {
+          const wiggle = Math.sin(world.time * 9) * Math.max(0, Math.sin(world.time * 1.5)) * 0.07;
+          ctx.save();
+          ctx.translate(x + 24, y + 24);
+          ctx.rotate(wiggle);
+          box(ctx, -21, -14, 42, 36, 6, '#8f5bff');
+          box(ctx, -24, -20, 48, 14, 5, '#a97fff');
+          ctx.fillStyle = '#ffd93b';
+          ctx.fillRect(-5, -20, 10, 42);
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.ellipse(side * 9, -25, 9, 5.5, side * -0.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          circle(ctx, 0, -23, 4.5, '#f0a400');
+          ctx.restore();
         } else if (cell === '?' || cell === 'H') {
           box(ctx, x + 1, y + 1, TILE - 2, TILE - 2, 9, '#d98a00');
           box(ctx, x + 4, y + 4, TILE - 8, TILE - 12, 7, '#ffc531');
@@ -336,8 +404,26 @@ export class Renderer {
       circle(ctx, cx, y - 17, 3.5, '#ffd93b');
     } else if (world.theme === 'beach') {
       drawStar(ctx, cx, y - 6, 11, '#ff7f6b', '#e5604c');
+    } else if (world.theme === 'candy') {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, y);
+      ctx.lineTo(cx, y - 30);
+      ctx.stroke();
+      circle(ctx, cx, y - 38, 14, ['#20b8c9', '#ff5f7e', '#8f6bff'][col % 3]);
+      ctx.strokeStyle = '#ffffffcc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let a = 0; a < 13; a += 0.4) ctx.lineTo(cx + Math.cos(a) * a, y - 38 + Math.sin(a) * a);
+      ctx.stroke();
+    } else if (world.theme === 'moon') {
+      ctx.fillStyle = theme.soil;
+      ctx.beginPath();
+      ctx.ellipse(cx, y + 6, 20, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
     } else {
-      ctx.fillStyle = '#3f8f77';
+      ctx.fillStyle = world.theme === 'forest' ? '#2f7d4f' : '#3f8f77';
       for (const [w, h] of [[20, 0], [15, 14], [10, 27]]) {
         ctx.beginPath();
         ctx.moveTo(cx - w, y - h);
@@ -366,6 +452,27 @@ export class Renderer {
       circle(ctx, wx, y - 68, 12, '#8bd6ff');
     }
     drawStar(ctx, x, y - 144, 20 + Math.sin(world.time * 4) * 2, '#ffd93b', '#fff');
+  }
+
+  private mushroom(m: Mushroom): void {
+    const { ctx } = this;
+    const k = m.squash / 0.35;
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.scale(1 + Math.sin(k * 9) * k * 0.3, 1 - Math.sin(k * 9) * k * 0.45);
+    box(ctx, -11, -22, 22, 23, 7, '#fff1dc');
+    ctx.fillStyle = '#ff5a4f';
+    ctx.beginPath();
+    ctx.moveTo(-28, -16);
+    ctx.bezierCurveTo(-28, -46, 28, -46, 28, -16);
+    ctx.quadraticCurveTo(0, -9, -28, -16);
+    ctx.fill();
+    circle(ctx, -13, -25, 5, '#fff');
+    circle(ctx, 3, -31, 5.5, '#fff');
+    circle(ctx, 16, -21, 4, '#fff');
+    circle(ctx, -4, -9, 1.8, '#33222b');
+    circle(ctx, 4, -9, 1.8, '#33222b');
+    ctx.restore();
   }
 
   private pickups(world: World, cam: number, view: View): void {
@@ -514,13 +621,37 @@ export class Renderer {
     if (!p.bubble && p.safeTime > 0 && hurt === null && !world.won) {
       ctx.globalAlpha = 0.65 + Math.sin(world.time * 22) * 0.3;
     }
+    if (p.power === 'rainbow' && Math.random() < 0.4) {
+      const hue = (world.time * 300) % 360;
+      this.particles.push({
+        x: p.x + (Math.random() - 0.5) * 26, y: p.y - Math.random() * 18, vx: -p.vx * 0.3, vy: -30,
+        life: 0.6, max: 0.6, size: 5 + Math.random() * 5, color: `hsl(${hue} 95% 62%)`, star: true,
+      });
+    }
+    // Blinks when the power is about to end.
+    const strong = p.powerTime > 2 || Math.sin(world.time * 20) > 0;
+    if (p.power === 'rainbow' && strong) {
+      const colors = ['#ff5a5a', '#ffb13b', '#ffe94a', '#5fd36a', '#4aa8ff', '#a06bff'];
+      colors.forEach((color, i) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - p.h / 2, 62 - i * 5 + Math.sin(world.time * 8) * 2, Math.PI * 1.08, Math.PI * 1.92);
+        ctx.stroke();
+      });
+    }
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.scale(p.facing, 1);
+    if (p.power === 'giant') {
+      const grown = Math.min(1, (POWER_TIME - p.powerTime) * 3, p.powerTime * 3);
+      const size = 1 + 0.75 * grown + Math.sin(grown * Math.PI) * 0.25;
+      ctx.scale(size, size);
+    }
     if (hurt !== null) ctx.rotate(Math.sin(hurt * 28) * 0.22 * (1 - hurt));
     drawGirl(ctx, p.id, {
       run: p.runDistance, moving: Math.abs(p.vx) > 25, inAir: !p.grounded && !p.bubble,
-      happy: world.won || p.bubble !== null, hurt: hurt !== null, time: world.time + (p.id === 'dark' ? 0 : 1.3),
+      happy: world.won || p.bubble !== null, hurt: hurt !== null, festive: this.festive, time: world.time + (p.id === 'dark' ? 0 : 1.3),
     });
     ctx.restore();
     ctx.globalAlpha = 1;
@@ -576,7 +707,7 @@ export class Renderer {
       const s = 0.6 / LOOKS[p.id].scale;
       ctx.translate(35, y + 62);
       ctx.scale(s, s);
-      drawGirl(ctx, p.id, { hurt: hurt !== null });
+      drawGirl(ctx, p.id, { hurt: hurt !== null, festive: this.festive });
       ctx.restore();
       for (let h = 0; h < MAX_HEARTS; h++) {
         drawHeart(ctx, 72 + h * gap, y + 21, 9.5, h < p.hearts ? '#ff3f6c' : '#d9cfd6');

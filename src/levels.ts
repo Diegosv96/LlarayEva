@@ -5,14 +5,17 @@
  *   #  ground          =  cloud you can jump up through
  *   B  solid block     ?  block with a star     H  block with a heart
  *   *  star            h  heart                 F  the house at the end
+ *   G  present: a surprise inside                T  bouncy mushroom
  *   s  slime           f  frog                  b  bee
  */
 export const ROWS = 12;
 
-export type ThemeName = 'meadow' | 'beach' | 'snow';
+export type ThemeName = 'meadow' | 'beach' | 'snow' | 'candy' | 'forest' | 'moon';
 
 export interface LevelDef {
   theme: ThemeName;
+  /** Below 1, everybody jumps higher and falls more slowly. */
+  gravity?: number;
   pieces: string[][];
 }
 
@@ -140,6 +143,96 @@ const REST = [
   '########',
 ];
 
+const PRESENT = [
+  '    G     ',
+  '          ',
+  '        s ',
+  '##########',
+  '##########',
+];
+
+const BOUNCE = [
+  '    ***     ',
+  '   *   *    ',
+  '            ',
+  '            ',
+  '            ',
+  '     T      ',
+  '############',
+  '############',
+];
+
+/** The mushroom throws her up to a path of clouds full of stars. Walking below works too. */
+const CLOUD_ROAD = [
+  '       * * * * * * *    ',
+  '                        ',
+  '      ===============   ',
+  '                        ',
+  '                        ',
+  '                        ',
+  '   T         s      f   ',
+  '########################',
+  '########################',
+];
+
+const BOUNCE_PIT = [
+  '      ***      ',
+  '     *   *     ',
+  '               ',
+  '               ',
+  '               ',
+  '   T           ',
+  '#####  ########',
+  '#####  ########',
+];
+
+const STEPPING_CLOUDS = [
+  '   *     *     *    ',
+  '                    ',
+  '  ===   ===   ===   ',
+  '                    ',
+  '##  ##  ##  ##  ####',
+  '##  ##  ##  ##  ####',
+];
+
+const WALL_OF_BLOCKS = [
+  '   ?BHB?     ',
+  '             ',
+  '             ',
+  '   ?B?B?   f ',
+  '             ',
+  '             ',
+  '#############',
+  '#############',
+];
+
+const BEES = [
+  '     b      b     ',
+  '   *    *     *   ',
+  '                  ',
+  '##################',
+  '##################',
+];
+
+const PYRAMID = [
+  '        G        ',
+  '                 ',
+  '                 ',
+  '       ###       ',
+  '     #######     ',
+  '   ###########   ',
+  '#################',
+  '#################',
+];
+
+const WIDE_PITS = [
+  '    *      *     ',
+  '                 ',
+  '                 ',
+  '###   ####   ####',
+  '###   ####   ####',
+];
+
 const GOAL = [
   '                 ',
   '         F       ',
@@ -151,7 +244,7 @@ export const LEVELS: LevelDef[] = [
   {
     theme: 'meadow',
     pieces: [
-      START, STARS, BLOCKS, HILL, SLIMES, PIT, HEART_BLOCK, FROG,
+      START, STARS, BLOCKS, HILL, PRESENT, SLIMES, PIT, HEART_BLOCK, BOUNCE, FROG,
       CLOUD_STAIRS, REST, CLOUD_PIT, HILL_SLIME, STARS, GOAL,
     ],
   },
@@ -159,15 +252,38 @@ export const LEVELS: LevelDef[] = [
     theme: 'beach',
     pieces: [
       START, BLOCKS, PIT, BEE, TOWERS, HEART_BLOCK, CLOUD_PIT, SLIMES, HILL,
-      FROG, ISLANDS, REST, CLOUD_STAIRS, BEE, STARS, GOAL,
+      PRESENT, FROG, BOUNCE, ISLANDS, REST, CLOUD_STAIRS, BEE, STARS, GOAL,
     ],
   },
   {
     theme: 'snow',
     pieces: [
       START, SLIMES, ISLANDS, HEART_BLOCK, BEE, HILL_SLIME, CLOUD_PIT, BLOCKS,
-      REST, TOWERS, FROG, PIT, CLOUD_STAIRS, HEART_BLOCK, SLIMES, CLOUD_PIT,
+      PRESENT, REST, BOUNCE, TOWERS, FROG, PIT, CLOUD_STAIRS, HEART_BLOCK, SLIMES, CLOUD_PIT,
       HILL, STARS, GOAL,
+    ],
+  },
+  {
+    theme: 'candy',
+    pieces: [
+      START, PRESENT, BOUNCE, WALL_OF_BLOCKS, CLOUD_ROAD, PIT, SLIMES, PYRAMID, BOUNCE_PIT,
+      HEART_BLOCK, BEE, STEPPING_CLOUDS, REST, PRESENT, FROG, BOUNCE, HILL, STARS, GOAL,
+    ],
+  },
+  {
+    theme: 'forest',
+    pieces: [
+      START, BEES, HILL_SLIME, PRESENT, STEPPING_CLOUDS, FROG, CLOUD_ROAD, HEART_BLOCK, ISLANDS,
+      TOWERS, PYRAMID, BOUNCE_PIT, REST, SLIMES, WALL_OF_BLOCKS, CLOUD_PIT, PRESENT, BEE, STARS, GOAL,
+    ],
+  },
+  {
+    theme: 'moon',
+    gravity: 0.55,
+    pieces: [
+      START, STARS, WIDE_PITS, PRESENT, HILL_SLIME, BOUNCE, SLIMES, WALL_OF_BLOCKS, BEES,
+      WIDE_PITS, PYRAMID, REST, CLOUD_ROAD, FROG, HEART_BLOCK, CLOUD_PIT, TOWERS, PRESENT, WIDE_PITS,
+      STARS, GOAL,
     ],
   },
 ];

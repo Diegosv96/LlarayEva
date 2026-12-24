@@ -105,6 +105,49 @@ describe('being kind to small children', () => {
     expect(Math.abs(w.players[0].x - w.players[1].x)).toBeLessThan(300);
   });
 
+  it.each([
+    [0, 'rainbow'], [0.4, 'giant'],
+  ] as const)('protects both girls after a present (%d: %s)', (random, power) => {
+    const w = new World(flat('       s          F  '), ['dark', 'blonde'], () => random);
+    // Built by hand, because these small maps have no sky to put a block in.
+    w.grid[6][3] = 'G';
+    const [p, q] = w.players;
+    p.x = 3.5 * TILE;
+    for (let t = 0; t < 1.2; t += DT) w.update(DT, [{ ...idle(), jump: t < 0.1 }, idle()], VIEW);
+    expect([p.power, q.power]).toEqual([power, power]);
+    const [e] = w.enemies;
+    for (let t = 0; t < 4 && e.state !== 'squashed'; t += DT) {
+      w.update(DT, [{ ...idle(), right: e.x > p.x, left: e.x < p.x }, idle()], VIEW);
+    }
+    expect(e.state).toBe('squashed');
+    expect(p.hearts + q.hearts).toBe(2 * MAX_HEARTS);
+    for (let t = 0; t < 9; t += DT) w.update(DT, [idle(), idle()], VIEW);
+    expect(p.power).toBeNull();
+  });
+
+  it('rains stars that all come down within reach', () => {
+    const w = new World(flat('                  F  '), ['dark'], () => 0.99);
+    w.grid[6][3] = 'G';
+    w.players[0].x = 3.5 * TILE;
+    for (let t = 0; t < 5; t += DT) w.update(DT, [{ ...idle(), jump: t < 0.1 }], VIEW);
+    expect(w.pickups.length).toBe(14);
+    for (const s of w.pickups) {
+      expect(s.falling === false || s.taken).toBe(true);
+      if (!s.taken) expect(s.y).toBeGreaterThan(5 * TILE);
+    }
+  });
+
+  it('bounces her off a mushroom, much higher than a jump', () => {
+    const w = new World(flat('      T           F  '), ['dark']);
+    const p = w.players[0];
+    let top = p.y;
+    for (let t = 0; t < 2.5; t += DT) {
+      w.update(DT, [{ ...idle(), right: p.x < 6.5 * TILE }], VIEW);
+      top = Math.min(top, p.y);
+    }
+    expect(10 * TILE - top).toBeGreaterThan(6 * TILE);
+  });
+
   it('squashes an enemy when landing on it', () => {
     const w = new World(flat('        s        F  '), ['dark']);
     const [p, e] = [w.players[0], w.enemies[0]];
