@@ -80,8 +80,8 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(8px, 3vh, 28px);
-  padding: 12px;
+  gap: clamp(8px, 2.4vh, 28px);
+  padding: 12px 12px 56px;
   background: #ffffff59;
 }
 
@@ -194,6 +194,9 @@ kbd {
 
 .levels {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 96vw;
   align-items: center;
   gap: 12px;
   margin: 0;
@@ -247,6 +250,66 @@ kbd {
 .levels input:focus-visible + span {
   outline: 4px solid var(--both);
   outline-offset: 5px;
+}
+
+#secret-hint {
+  position: absolute;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  margin: 0;
+  padding: 5px 18px;
+  font-size: clamp(13px, min(2.8vh, 4.2vw), 32px);
+  font-weight: 700;
+  text-align: center;
+  color: #fff;
+  background: #4a2a4dcc;
+  border-radius: 999px;
+}
+
+#secret-hint span {
+  color: #ffd93b;
+}
+
+/* No room beside the admin button, so it goes above. */
+@media (max-width: 760px) {
+  #menu {
+    padding-bottom: 100px;
+  }
+
+  #secret-hint {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 40px);
+    max-width: 94vw;
+    border-radius: 18px;
+  }
+}
+
+/* A phone on its side. */
+@media (max-height: 480px) {
+  #menu {
+    gap: 5px;
+    padding-bottom: 46px;
+  }
+
+  #secret-hint {
+    right: max(12px, env(safe-area-inset-right));
+  }
+
+  .card canvas {
+    height: 22vh;
+  }
+
+  .levels span {
+    width: 36px;
+    height: 36px;
+  }
+
+  #controllers {
+    padding-block: 2px;
+  }
+
+  /* The admin's levels need the room. */
+  .levels:not([hidden]) ~ #secret-hint {
+    display: none;
+  }
 }
 
 /* ---------- admin ---------- */
