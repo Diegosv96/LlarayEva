@@ -189,7 +189,7 @@ export class Renderer {
     const { ctx } = this;
     const p = world.players.find((q) => !q.out) ?? world.players[0];
     const x = p.x - world.cameraX;
-    const y = view.h - WORLD_H - view.floor + p.y - 35;
+    const y = view.h - WORLD_H - view.floor + Math.min(p.y, WORLD_H - 2 * TILE) - 35;
     ctx.fillStyle = '#2b1a4a';
     ctx.beginPath();
     ctx.rect(0, 0, view.w, view.h);
