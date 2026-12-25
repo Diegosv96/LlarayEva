@@ -1,5 +1,6 @@
 import { Boss, BOSS_H, BOSS_W, type BossEvent } from './boss';
 import { Cat } from './cats';
+import { Granny } from './granny';
 import { buildGrid, DEN_COLS, ROWS, type LevelDef } from './levels';
 
 /** Game rules only: no drawing, no sound, no browser. That keeps it testable. */
@@ -19,7 +20,7 @@ const JUMP_BUFFER = 0.18; // a jump pressed just before landing still counts
 const RESCUE_SAFE_TIME = 2.5; // seconds without damage after a bubble
 const FLUNG_SAFE_TIME = 1.6;
 const KNOCK_BACK = 330; // pixels
-const FALLS_FOR_HELP = 5; // in a row into the same water, before a mushroom grows beside it
+const FALLS_FOR_HELP = 3; // in a row into the same water, before a mushroom grows beside it
 const REVIVED_HEARTS = 2;
 const FIRE_EVERY = 0.45; // seconds
 const AMMO_LIFE = 1.6;
@@ -147,6 +148,8 @@ export interface WorldOptions {
   powerBox?: boolean;
   /** Water that already has its mushroom, from an earlier try at the level. See `helped`. */
   helped?: readonly number[];
+  /** Seconds that the grandmother talks before she helps with the uncle. Without it, she stays at home. */
+  granny?: number;
 }
 
 const SOLID = new Set(['#', 'B', '?', 'H', 'P', 'U']);
@@ -167,10 +170,13 @@ export class World {
   readonly mushrooms: Mushroom[] = [];
   readonly fireballs: Fireball[] = [];
   readonly boss: Boss | null;
+  readonly granny: Granny | null;
   /** Seconds left of each block's bump animation, keyed by "col,row". */
   readonly bumps = new Map<string, number>();
   goalX = 0;
   stars = 0;
+  /** All the stars there have been so far in this game, for the counter. */
+  starGoal = 0;
   time = 0;
   won = false;
   /** Every girl is out of hearts. */
@@ -205,6 +211,9 @@ export class World {
         this.emit(kind, x, y);
         if (kind === 'shout') this.shouted = true;
       })
+      : null;
+    this.granny = this.boss && options.granny !== undefined
+      ? new Granny((ROWS - 2) * TILE, options.granny, (x, y) => this.emit('throw', x, y))
       : null;
     // The cats stay out of the uncle's room.
     this.cats = level.boss ? [] : this.players.map((p) => new Cat(p.id, p));
@@ -450,6 +459,7 @@ export class World {
 
   private updateBubble(p: Player, b: Bubble, dt: number): void {
     b.t += dt;
+    if (b.leap) this.collectOver(p, b);
     const k = clamp(b.t / b.duration, 0, 1);
     const ease = k * k * (3 - 2 * k);
     p.x = b.fromX + (b.toX - b.fromX) * ease;
@@ -461,6 +471,15 @@ export class World {
     p.safeTime = b.flung ? FLUNG_SAFE_TIME : RESCUE_SAFE_TIME;
     if (b.leap) return;
     this.emit(b.flung ? 'thud' : 'pop', p.x, p.y - (b.flung ? 0 : p.h / 2));
+  }
+
+  /** The mushroom that helps also gets her the stars over the water, so that none is lost. */
+  private collectOver(p: Player, b: Bubble): void {
+    for (const item of this.pickups) {
+      if (item.taken || item.x < b.fromX || item.x > Math.min(p.x + 20, b.toX)) continue;
+      item.taken = true;
+      this.gain(item.kind, p, item.x, item.y);
+    }
   }
 
   private collect(p: Player): void {
@@ -634,8 +653,17 @@ export class World {
       }
       return;
     }
-    // Every bump shakes a heart loose, in the middle of the room.
+    this.dropHeart();
+  }
+
+  /** Every bump shakes a heart loose, in the middle of the room. */
+  private dropHeart(): void {
     this.pickups.push({ kind: 'heart', x: this.width / 2, y: 60, taken: false, falling: true });
+  }
+
+  private slipperHit(boss: Boss): void {
+    if (boss.health > 1) this.dropHeart();
+    boss.knockBack(this.granny!.x);
   }
 
   /** His shout sends every girl near him to the end of the room that is furthest from him. */
@@ -668,7 +696,9 @@ export class World {
     const boss = this.boss;
     if (!boss) return;
     const inPlay = this.players.filter((p) => !p.out && !p.bubble);
-    if (!this.lost) boss.update(dt, inPlay);
+    if (!this.lost && !this.won) this.granny?.update(dt, boss, () => this.slipperHit(boss));
+    // He is too polite to come in while she is talking.
+    if (!this.lost && this.granny?.ready !== false) boss.update(dt, inPlay);
     if (this.shouted) this.flingAway(boss);
     this.shouted = false;
     if (this.won) return;
@@ -687,7 +717,7 @@ export class World {
         p.grounded = false;
       }
       if (stomp || World.invincible(p)) this.hitBoss();
-      else if (Math.abs(boss.x - p.x) < BOSS_W / 2) this.knockBack(p, boss); // the edges are forgiving
+      else if (boss.dangerous && Math.abs(boss.x - p.x) < BOSS_W / 2) this.knockBack(p, boss); // the edges are forgiving
     }
   }
 
@@ -837,7 +867,10 @@ export class World {
     let target = wanted;
     if (this.boss) {
       // Lean towards the uncle, so that she can see what is coming, but keep the girls on screen.
-      const lean = (middle + this.boss.x) / 2 - viewW / 2;
+      // With the grandmother there, only as far as it takes, because she stays at the left end.
+      const lean = this.granny
+        ? (this.granny.ready ? this.boss.x + 60 - viewW : 0)
+        : (middle + this.boss.x) / 2 - viewW / 2;
       target = Math.max(lead - viewW + 90, Math.min(lean, Math.min(...focus) - 90));
     }
     target = clamp(target, 0, Math.max(0, this.width - viewW));

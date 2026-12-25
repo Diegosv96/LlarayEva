@@ -41,7 +41,7 @@ export function drawShoe(ctx: CanvasRenderingContext2D): void {
 /** Draws him looking right with his feet at 0,0. He is about 135 pixels tall. */
 export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void {
   const { state, t, time } = pose;
-  const hurt = state === 'hit';
+  const hurt = state === 'hit' || state === 'dazed' || state === 'flung';
   const beaten = state === 'beaten';
   const cheering = state === 'cheering';
   const crouch = state === 'rising' ? Math.min(1, t * 4) : hurt ? Math.max(0, 1 - t * 2.5) : 0;
@@ -74,7 +74,11 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
   if (pose.angry) ctx.translate(Math.sin(time * 55) * 1.6, 0);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (hurt) ctx.rotate(Math.sin(t * 22) * 0.12 * Math.max(0, 1 - t));
+  if (state === 'flung') {
+    ctx.translate(0, -60);
+    ctx.rotate(-t * 7.85);
+    ctx.translate(0, 60);
+  } else if (hurt) ctx.rotate(Math.sin(t * 22) * 0.12 * Math.max(0, 1 - t));
   ctx.scale(1 + crouch * 0.16, 1 - crouch * 0.24);
 
   // Legs. Once beaten he sits on the floor.
@@ -87,7 +91,7 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
     oval(36, -34, 7, 10, LOOK.skinShade);
     oval(50, -32, 7, 10, LOOK.skin);
   } else {
-    const air = state === 'arriving' ? 1 : 0;
+    const air = state === 'arriving' || state === 'flung' ? 1 : 0;
     const step = (pose.step ?? 0) * 13;
     for (const [x, s, color, skin] of [
       [-11, -step, LOOK.trousersShade, LOOK.skinShade], [11, step, LOOK.trousers, LOOK.skin],

@@ -40,8 +40,11 @@ If an unofficial controller has its buttons mixed up, open **Mandos** in the men
   jump on his head. Each time he gets up he sends them flying back, and near the end he gets angry and
   throws faster. Six bumps and he gives up,
   and the three of them celebrate. There are no power boxes there.
-- After five falls in a row into the same water, a mushroom grows beside it and takes them across.
-- After losing five times in a level, a power box waits for them at the beginning of it.
+- After three falls in a row into the same water, a mushroom grows beside it and takes them across.
+- After losing three times in a level, a power box waits for them at the beginning of it.
+- With every star in the game, their grandmother comes to help with the uncle. Her slippers send him flying
+  and take health from him, but the last bump has to come from the girls. The counter shows the stars they
+  have and how many there have been so far.
 - A girl who is left behind is carried to her friend.
 
 Each girl has a cat that follows her everywhere but into the uncle's room: a brown one and an orange one. Nothing can hurt them.
@@ -77,6 +80,7 @@ npm run build   # create dist/
 | Hair, dresses, sizes | `src/girls.ts` |
 | Cats | `src/cats.ts` |
 | The uncle | `src/uncle.ts` for his looks, `src/boss.ts` for what he does |
+| The grandmother | `src/granny-look.ts` for her looks, `src/granny.ts` for what she does |
 | Powers | `src/powers.ts` for the pictures, `src/world.ts` for what they do |
 | Levels | `src/levels.ts`, drawn with letters |
 | Speed, jump, hearts, difficulty | the constants at the top of `src/world.ts` |

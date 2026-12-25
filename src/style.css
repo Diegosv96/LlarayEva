@@ -233,6 +233,17 @@ kbd {
   box-shadow: 0 0 0 4px var(--ink);
 }
 
+.levels .granny {
+  order: 1;
+}
+
+.levels .granny span {
+  width: auto;
+  padding: 0 16px;
+  font-size: 16px;
+  border-radius: 999px;
+}
+
 .levels input:focus-visible + span {
   outline: 4px solid var(--both);
   outline-offset: 5px;
