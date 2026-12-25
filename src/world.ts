@@ -151,7 +151,7 @@ export class World {
   readonly width: number;
   readonly theme: LevelDef['theme'];
   readonly players: Player[];
-  /** One per player, in the same order. They only keep the girls company. */
+  /** One per player, in the same order, or none in the last level. They only keep the girls company. */
   readonly cats: Cat[];
   readonly enemies: Enemy[] = [];
   readonly pickups: Pickup[] = [];
@@ -192,7 +192,8 @@ export class World {
         if (kind === 'shout') this.shouted = true;
       })
       : null;
-    this.cats = this.players.map((p) => new Cat(p.id, p));
+    // The cats stay out of the uncle's room.
+    this.cats = level.boss ? [] : this.players.map((p) => new Cat(p.id, p));
   }
 
   /** Lets a second girl drop in next to the first in the middle of a game. */
@@ -202,7 +203,7 @@ export class World {
     p.y = p.safeY = friend.safeY;
     p.safeTime = RESCUE_SAFE_TIME;
     this.players.push(p);
-    this.cats.push(new Cat(id, p));
+    if (!this.boss) this.cats.push(new Cat(id, p));
     this.emit('pop', p.x, p.y - p.h / 2);
   }
 
@@ -272,7 +273,7 @@ export class World {
       else if (p.bubble) this.updateBubble(p, p.bubble, dt);
       else this.updatePlayer(p, controls[i], dt);
     });
-    if (!this.lost) this.players.forEach((p, i) => this.cats[i].update({ ...p, bubble: p.bubble ?? p.out }, dt));
+    if (!this.lost) this.players.forEach((p, i) => this.cats[i]?.update({ ...p, bubble: p.bubble ?? p.out }, dt));
     for (const e of this.enemies) this.updateEnemy(e, dt);
     this.moveFireballs(dt);
     this.updateBoss(dt);
@@ -557,7 +558,7 @@ export class World {
     this.players.forEach((p, i) => {
       if (p.out || p.bubble || Math.abs(p.x - boss.x) > 520) return;
       const inset = 90 + i * 80;
-      this.fling(p, boss.x > this.width / 2 ? inset : this.width - inset, 1.1);
+      this.fling(p, boss.x > this.width / 2 ? inset : this.width - inset, 1.2);
     });
   }
 
@@ -748,7 +749,13 @@ export class World {
     const middle = (lead + Math.min(...focus)) / 2;
     // Show both girls, but never let the one behind hold back the one in front.
     const wanted = Math.max(middle - viewW * 0.45, lead - viewW * 0.68);
-    const target = clamp(wanted, 0, Math.max(0, this.width - viewW));
+    let target = wanted;
+    if (this.boss) {
+      // Lean towards the uncle, so that she can see what is coming, but keep the girls on screen.
+      const lean = (middle + this.boss.x) / 2 - viewW / 2;
+      target = Math.max(lead - viewW + 90, Math.min(lean, Math.min(...focus) - 90));
+    }
+    target = clamp(target, 0, Math.max(0, this.width - viewW));
     this.cameraX += (target - this.cameraX) * Math.min(1, dt * 6);
 
     for (const p of inPlay) {

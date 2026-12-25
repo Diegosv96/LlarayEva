@@ -190,11 +190,11 @@ export class Renderer {
   }
 
   /** Between levels: everything goes dark but a circle around the girls. `open` goes from 0 to 1. */
-  iris(world: World, view: View, open: number): void {
+  iris(world: World, view: View, open: number, middle = false): void {
     const { ctx } = this;
     const p = world.players.find((q) => !q.out) ?? world.players[0];
-    const x = p.x - world.cameraX;
-    const y = view.h - WORLD_H - view.floor + Math.min(p.y, WORLD_H - 2 * TILE) - 35;
+    const x = middle ? view.w / 2 : p.x - world.cameraX;
+    const y = middle ? view.h * 0.6 : view.h - WORLD_H - view.floor + Math.min(p.y, WORLD_H - 2 * TILE) - 35;
     ctx.fillStyle = '#2b1a4a';
     ctx.beginPath();
     ctx.rect(0, 0, view.w, view.h);
@@ -241,10 +241,12 @@ export class Renderer {
     box(ctx, cx - 230, ground, 460, 12, 6, '#ffffff33');
     world.players.forEach((p, i) => {
       const x = spot + (world.players.length > 1 ? 65 - i * 130 : 20);
-      ctx.save();
-      ctx.translate(x - 52, ground);
-      drawCat(ctx, p.id, { run: t * 220, moving: !arrived, sitting: arrived, time: t, astronaut });
-      ctx.restore();
+      if (!boss) {
+        ctx.save();
+        ctx.translate(x - 52, ground);
+        drawCat(ctx, p.id, { run: t * 220, moving: !arrived, sitting: arrived, time: t, astronaut });
+        ctx.restore();
+      }
       ctx.save();
       ctx.translate(x, ground);
       ctx.scale(1.3, 1.3);
@@ -351,11 +353,184 @@ export class Renderer {
     }
   }
 
+  /** Wooden floor: staggered planks in a few tones. */
+  private parquet(cam: number, view: View): void {
+    const { ctx } = this;
+    const y0 = WORLD_H - 2 * TILE;
+    const bottom = WORLD_H + view.floor;
+    const [long, tall] = [132, 24];
+    const tones = ['#c98d55', '#bd7f48', '#d29a63', '#b87843', '#c58850'];
+    for (let row = 0; y0 + row * tall < bottom; row++) {
+      const y = y0 + row * tall;
+      const offset = (row * 53) % long;
+      for (let i = Math.floor((cam - offset) / long); i * long + offset < cam + view.w; i++) {
+        const x = i * long + offset;
+        ctx.fillStyle = tones[(((i * 7 + row * 3) % 5) + 5) % 5];
+        ctx.fillRect(x, y, long + 1, tall + 1);
+        ctx.fillStyle = '#7a481f55';
+        ctx.fillRect(x, y, 2, tall);
+        // Grain.
+        ctx.fillStyle = '#7a481f26';
+        ctx.fillRect(x + 16, y + 8, 54, 2);
+        ctx.fillRect(x + 48, y + 16, 62, 2);
+      }
+      ctx.fillStyle = '#7a481f55';
+      ctx.fillRect(cam, y, view.w + 1, 2);
+    }
+    ctx.fillStyle = '#e9bd8a';
+    ctx.fillRect(cam, y0, view.w + 1, 5);
+  }
+
+  /** The last scene: the girls run to their uncle, and he lifts them up with their cup. */
+  ending(view: View, t: number, dt: number, praise: string): void {
+    const { ctx } = this;
+    const top = view.h - WORLD_H - view.floor;
+    this.room(0, view, top);
+    ctx.save();
+    ctx.translate(0, top);
+    this.parquet(0, view);
+    const cx = view.w / 2;
+    const party = ['#ff4f7b', '#ffd93b', '#20b8c9', '#8f6bff', '#5cc04a'];
+
+    // Bunting across the room.
+    const flags = Math.ceil(view.w / 46);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    const sag = (x: number) => 14 + Math.sin(((x % 340) / 340) * Math.PI) * 34;
+    for (let x = 0; x <= view.w; x += 10) ctx.lineTo(x, sag(x) - top * 0.5);
+    ctx.stroke();
+    for (let i = 0; i < flags; i++) {
+      const x = i * 46 + 10;
+      const y = sag(x + 12) - top * 0.5;
+      ctx.fillStyle = party[i % 5];
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 26, y);
+      ctx.lineTo(x + 13 + Math.sin(t * 3 + i) * 3, y + 30);
+      ctx.fill();
+    }
+    // Balloons at both sides.
+    for (let i = 0; i < 6; i++) {
+      const side = i % 2 ? 1 : -1;
+      const x = cx + side * (Math.min(view.w * 0.44, 420) - (i >> 1) * 48) + Math.sin(t * 1.3 + i) * 8;
+      const y = 250 + (i % 3) * 38 + Math.sin(t * 1.7 + i * 2) * 10;
+      ctx.strokeStyle = '#ffffffaa';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y + 30);
+      ctx.quadraticCurveTo(x + 10, y + 90, x - 4, 480);
+      ctx.stroke();
+      ctx.fillStyle = party[(i * 2) % 5];
+      ctx.beginPath();
+      ctx.ellipse(x, y, 25, 31, 0, 0, Math.PI * 2);
+      ctx.fill();
+      circle(ctx, x - 9, y - 11, 5, '#ffffff88');
+    }
+
+    const size = Math.min(1.4, view.w / 420);
+    const ground = WORLD_H - 2 * TILE;
+    const lift = Math.max(0, Math.min(1, (t - 2.1) / 0.6));
+    const up = lift === 1;
+    const bob = up ? Math.abs(Math.sin((t - 2.7) * 4)) * 12 : 0;
+    ctx.save();
+    ctx.translate(cx, ground);
+    ctx.scale(size, size);
+    ctx.fillStyle = '#00000022';
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 46, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(0, -bob);
+    drawUncle(ctx, { state: 'cheering', t, time: t });
+    ctx.restore();
+
+    const run = Math.min(1, t / 1.3);
+    for (const [id, side] of [['dark', -1], ['blonde', 1]] as const) {
+      const from = side * (110 + (1 - run) * (view.w / 2 / size));
+      const x = from + (side * 50 - from) * lift;
+      const hop = run === 1 && lift === 0 ? Math.abs(Math.sin((t - 1.3) * 7)) * 16 : 0;
+      const y = -106 * lift - Math.sin(lift * Math.PI) * 60 - hop - bob;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(-side, 1);
+      drawGirl(ctx, id, { run: t * 220, moving: run < 1, happy: run === 1, time: t });
+      ctx.restore();
+    }
+    // The cup, over his head and between the two of them.
+    const shine = Math.max(0, Math.min(1, (t - 3) / 0.4));
+    if (shine > 0) {
+      const pop = shine + Math.sin(shine * Math.PI) * 0.35;
+      ctx.translate(0, -182 - bob);
+      ctx.scale(pop, pop);
+      for (let i = 0; i < 12; i++) {
+        const a = t * 0.5 + (i * Math.PI) / 6;
+        ctx.fillStyle = '#fff3b066';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * 62, Math.sin(a) * 62);
+        ctx.lineTo(Math.cos(a + 0.24) * 62, Math.sin(a + 0.24) * 62);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#f0a400';
+      ctx.lineWidth = 5;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(side * 17, -10, 9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffd93b';
+      ctx.beginPath();
+      ctx.moveTo(-20, -26);
+      ctx.lineTo(20, -26);
+      ctx.quadraticCurveTo(19, 8, 4, 11);
+      ctx.lineTo(4, 20);
+      ctx.lineTo(-4, 20);
+      ctx.lineTo(-4, 11);
+      ctx.quadraticCurveTo(-19, 8, -20, -26);
+      ctx.fill();
+      box(ctx, -14, 18, 28, 9, 3, '#f0a400');
+      drawStar(ctx, 0, -10, 9, '#ffffff');
+    }
+    ctx.restore();
+    if (Math.random() < (up ? 0.5 : 0.2)) this.confetti(0, -top, view.w);
+    this.drawParticles(dt);
+    ctx.restore();
+
+    // The words.
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    const words = (text: string, y: number, big: number, color: string, from: number) => {
+      const k = Math.max(0, Math.min(1, (t - from) / 0.4));
+      if (k === 0) return;
+      ctx.save();
+      ctx.translate(cx, y);
+      ctx.scale(k + Math.sin(k * Math.PI) * 0.3, k + Math.sin(k * Math.PI) * 0.3);
+      ctx.font = `800 ${big}px ${FONT}`;
+      ctx.strokeStyle = '#4a2a4d';
+      ctx.lineWidth = big * 0.22;
+      ctx.strokeText(text, 0, 0, view.w - 40);
+      ctx.fillStyle = color;
+      ctx.fillText(text, 0, 0, view.w - 40);
+      ctx.restore();
+    };
+    words('¡Victoria!', top + 92, 66, '#ffd93b', 0.5);
+    words(praise, top + 147, 28, '#ffffff', 3.2);
+    ctx.textAlign = 'start';
+  }
+
   /** The uncle's living room. */
-  private room(world: World, theme: Theme, view: View, top: number): void {
+  private room(cam: number, view: View, top: number): void {
     const { ctx } = this;
     const floor = top + WORLD_H - 2 * TILE;
-    const shift = -world.cameraX * 0.5;
+    const shift = -cam * 0.5;
+    const theme = THEMES.den;
+    const wall = ctx.createLinearGradient(0, 0, 0, floor);
+    wall.addColorStop(0, theme.sky[0]);
+    wall.addColorStop(1, theme.sky[1]);
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, view.w, view.h);
     ctx.fillStyle = '#ffffff30';
     for (let x = (shift % 80) - 80; x < view.w; x += 80) ctx.fillRect(x, 0, 40, floor);
     box(ctx, 0, floor - 20, view.w, 20, 0, '#fff4e0');
@@ -386,6 +561,29 @@ export class Renderer {
     box(ctx, sx + 302, floor - 88, 52, 84, 20, '#cf6a60');
     box(ctx, sx + 24, floor - 62, 139, 42, 12, '#de7d72');
     box(ctx, sx + 167, floor - 62, 139, 42, 12, '#de7d72');
+    // Television on its cabinet, and a plant.
+    const tx = shift + 960;
+    box(ctx, tx, floor - 62, 210, 54, 8, '#8a5a35');
+    box(ctx, tx + 8, floor - 54, 94, 38, 4, '#a4703f');
+    box(ctx, tx + 108, floor - 54, 94, 38, 4, '#a4703f');
+    box(ctx, tx + 40, floor - 136, 130, 68, 7, '#2b2b33');
+    box(ctx, tx + 46, floor - 130, 118, 56, 4, '#6cc9ff');
+    ctx.fillStyle = '#5cc04a';
+    ctx.fillRect(tx + 46, floor - 90, 118, 16);
+    drawStar(ctx, tx + 105, floor - 109, 11, '#ffd93b', '#f0a400');
+    box(ctx, tx + 90, floor - 70, 30, 10, 2, '#2b2b33');
+    const gx = shift + 1290;
+    ctx.fillStyle = '#3f8f57';
+    for (const turn of [-0.9, -0.45, 0, 0.45, 0.9]) {
+      ctx.save();
+      ctx.translate(gx, floor - 58);
+      ctx.rotate(turn);
+      ctx.beginPath();
+      ctx.ellipse(0, -52, 14, 54, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    box(ctx, gx - 28, floor - 62, 56, 56, 8, '#e0785a');
     // Lamp.
     const lx = shift + 850;
     box(ctx, lx - 4, floor - 220, 8, 215, 4, '#8a5a35');
@@ -410,7 +608,7 @@ export class Renderer {
     ctx.fillRect(0, 0, view.w, view.h);
 
     if (world.theme === 'den') {
-      this.room(world, theme, view, top);
+      this.room(world.cameraX, view, top);
       return;
     }
     if (['snow', 'forest', 'moon'].includes(world.theme)) {
@@ -498,17 +696,18 @@ export class Renderer {
     const { ctx } = this;
     const from = Math.max(0, Math.floor(cam / TILE));
     const to = Math.min(world.cols - 1, Math.floor((cam + view.w) / TILE));
+    if (world.theme === 'den') this.parquet(cam, view);
     // Layer by layer, so that no thin lines show between neighbouring tiles.
     for (const layer of ['soil', 'shade', 'grass'] as const) {
       for (let col = from; col <= to; col++) {
         for (let row = 0; row < ROWS; row++) {
-          if (world.grid[row][col] === '#') this.ground(world, theme, col, row, layer);
+          if (world.grid[row][col] === '#' && world.theme !== 'den') this.ground(world, theme, col, row, layer);
         }
       }
     }
     for (let col = from; col <= to; col++) {
       const x = col * TILE;
-      if (world.grid[ROWS - 1][col] === '#') {
+      if (world.grid[ROWS - 1][col] === '#' && world.theme !== 'den') {
         ctx.fillStyle = theme.soil;
         ctx.fillRect(x, WORLD_H - 1, TILE + 1, view.floor + 2);
       }
@@ -610,7 +809,7 @@ export class Renderer {
       ctx.beginPath();
       ctx.ellipse(cx, y + 6, 20, 5, 0, 0, Math.PI * 2);
       ctx.fill();
-    } else if (world.theme !== 'den') {
+    } else {
       ctx.fillStyle = world.theme === 'forest' ? '#2f7d4f' : '#3f8f77';
       for (const [w, h] of [[20, 0], [15, 14], [10, 27]]) {
         ctx.beginPath();
