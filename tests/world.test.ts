@@ -234,17 +234,19 @@ describe('being kind to small children', () => {
 describe('the uncle', () => {
   const den = LEVELS[LEVELS.length - 1];
 
-  /** Runs at him and jumps, as a child would. */
+  const wait = (w: World, seconds: number) => play(w, seconds, () => idle());
+
+  /** Runs at him, jumping over what comes, and then onto his head. */
   const attack = (w: World, p: Player): Controls => {
     const dx = w.boss!.x - p.x;
-    const near = Math.abs(dx) < 150;
-    return { left: dx < -8, right: dx > 8, jump: near && !p.jumpHeld };
+    const shoe = w.boss!.shoes.some((s) => Math.abs(s.x - p.x) < 110 && (p.x - s.x) * s.vx > 0 && s.y > p.y - 90);
+    return { left: dx < -8, right: dx > 8, jump: (Math.abs(dx) < 150 || shoe) && (!p.jumpHeld || p.vy < 0) };
   };
 
   it.each([['dark'], ['blonde'], ['dark', 'blonde']] as const)('can be beaten by %s %s', (...girls) => {
     const w = new World(den, girls.filter(Boolean) as ('dark' | 'blonde')[]);
-    const time = play(w, 120, (p) => (refill(w), attack(w, p)));
-    expect(time).toBeLessThan(120);
+    const time = play(w, 150, (p) => (refill(w), attack(w, p)));
+    expect(time).toBeLessThan(150);
     expect(w.boss!.health).toBe(0);
     expect(w.players.every((p) => !p.out)).toBe(true);
   });
@@ -256,10 +258,53 @@ describe('the uncle', () => {
     expect(w.boss!.health).toBe(BOSS_HEALTH);
   });
 
-  it('drops hearts and gets quicker as he loses', () => {
+  it('has no power boxes, and drops hearts as he loses', () => {
     const w = new World(den, ['dark']);
-    play(w, 120, (p) => (refill(w), attack(w, p)));
-    expect(w.pickups.filter((i) => i.kind === 'heart').length).toBe(3);
-    expect(w.boss!.phase).toBe(3);
+    expect(w.grid.flat()).not.toContain('P');
+    play(w, 150, (p) => (refill(w), attack(w, p)));
+    expect(w.pickups.filter((i) => i.kind === 'heart').length).toBe(BOSS_HEALTH - 1);
+  });
+
+  it('sends them flying to the other end when he gets up', () => {
+    const w = new World(den, ['dark', 'blonde']);
+    wait(w, 2);
+    const boss = w.boss!;
+    Object.assign(w.players[0], { x: boss.x, y: boss.y - 200, vy: 100, grounded: false });
+    Object.assign(w.players[1], { x: boss.x - 150, safeTime: 9 });
+    wait(w, 0.5);
+    expect(boss.state).toBe('hit');
+    expect(boss.health).toBe(BOSS_HEALTH - 1);
+    wait(w, 3.2);
+    // Each one lands well away from him.
+    expect(w.players.every((p) => Math.abs(p.x - boss.x) > 350)).toBe(true);
+    expect(boss.health).toBe(BOSS_HEALTH - 1);
+  });
+
+  it.each(['a flip-flop', 'touching him'])('throws her back after %s', (what) => {
+    const w = new World(den, ['dark']);
+    wait(w, 1.8);
+    const [p, boss] = [w.players[0], w.boss!];
+    p.x = boss.x - (what === 'touching him' ? 30 : 200);
+    if (what === 'a flip-flop') boss.shoes.push({ x: p.x + 10, y: p.y - 20, vx: -200, vy: 0, spin: 0, low: true });
+    const from = p.x;
+    wait(w, 1);
+    expect(p.hearts).toBe(MAX_HEARTS - 1);
+    expect(p.x).toBeLessThan(from - 250);
+  });
+
+  it('gets angry and throws faster when he has little left', () => {
+    const throws = (health: number) => {
+      const w = new World(den, ['dark']);
+      w.boss!.health = health;
+      let count = 0;
+      for (let t = 0; t < 12; t += DT) {
+        refill(w);
+        w.events = [];
+        w.update(DT, [idle()], VIEW);
+        count += w.events.filter((e) => e.kind === 'throw').length;
+      }
+      return count;
+    };
+    expect(throws(2)).toBeGreaterThan(throws(BOSS_HEALTH) * 2);
   });
 });

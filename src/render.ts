@@ -89,6 +89,8 @@ export class Renderer {
   /** The power that a box has just given. */
   private popup: { power: Power; t: number } | null = null;
   private shake = 0;
+  /** Seconds left of the uncle's shout. */
+  private shout = 0;
   private readonly wasGrounded = new Map<string, boolean>();
 
   constructor(private readonly ctx: Ctx) {}
@@ -96,7 +98,7 @@ export class Renderer {
   clear(): void {
     this.particles = [];
     this.popup = null;
-    this.shake = 0;
+    this.shake = this.shout = 0;
     this.wasGrounded.clear();
   }
 
@@ -116,6 +118,8 @@ export class Renderer {
         this.shake = 0.35;
         this.burst(e, 14, ['#e8cba4', '#ffffff'], false);
       }
+      if (e.kind === 'shout') this.shout = 0.8;
+      if (e.kind === 'rage') this.burst(e, 24, ['#ff4a2b', '#ffb13b', '#ffffff'], false);
       if (e.kind === 'bossHit') this.burst(e, 16, ['#ffd93b', '#ffffff', '#ff8a4a'], true);
       if (e.kind === 'beaten') this.burst(e, 40, ['#ff4f7b', '#ffd93b', '#20b8c9', '#8f6bff', '#5cc04a'], true);
       if (e.kind === 'boing') this.burst(e, 7, ['#ffffff', '#ffb3c1'], false);
@@ -155,6 +159,7 @@ export class Renderer {
     this.background(world, theme, view, top);
     ctx.save();
     this.shake = Math.max(0, this.shake - dt);
+    this.shout = Math.max(0, this.shout - dt);
     ctx.translate(-cam, top + Math.sin(this.shake * 70) * this.shake * 20);
     this.water(world, theme, cam, view);
     if (world.goalX > 0) this.house(world);
@@ -165,7 +170,7 @@ export class Renderer {
       if (e.x > cam - 60 && e.x < cam + view.w + 60) this.enemy(e, world.time);
     }
     if (playing) {
-      if (world.boss) this.uncle(world.boss, world.time);
+      if (world.boss) this.uncle(world.boss, world.time, cam, view);
       if (!world.lost) for (const cat of world.cats) this.cat(cat, world);
       for (const p of [...world.players].reverse()) this.player(p, world);
     }
@@ -252,10 +257,12 @@ export class Renderer {
       circle(ctx, cx - 102, ground + 43 + i * 34, 10, LOOKS[p.id].dress);
     });
     if (boss) {
+      circle(ctx, cx + 158, ground - 75, 88, '#ffe6b8');
+      box(ctx, cx - 230, ground, 460, 12, 6, '#8a7fa0');
       ctx.save();
       ctx.translate(cx + 160, ground);
       ctx.scale(-1, 1);
-      drawUncle(ctx, { state: 'aiming', t, walked: 0, time: t });
+      drawUncle(ctx, { state: 'aiming', t, time: t });
       ctx.restore();
     }
     // How far they have come.
@@ -294,13 +301,8 @@ export class Renderer {
     ctx.restore();
   }
 
-  private uncle(boss: Boss, time: number): void {
+  private uncle(boss: Boss, time: number, cam: number, view: View): void {
     const { ctx } = this;
-    for (const w of boss.waves) {
-      ctx.globalAlpha = Math.min(1, w.life * 3);
-      for (const [dx, r] of [[-16, 11], [0, 17], [15, 10]]) circle(ctx, w.x + dx, boss.ground - r * 0.6, r, '#f3dcb8');
-      ctx.globalAlpha = 1;
-    }
     ctx.fillStyle = '#00000022';
     ctx.beginPath();
     ctx.ellipse(boss.x, boss.ground, 38, 6, 0, 0, Math.PI * 2);
@@ -308,16 +310,37 @@ export class Renderer {
     ctx.save();
     ctx.translate(boss.x, boss.y);
     ctx.scale(boss.dir, 1);
-    drawUncle(ctx, { state: boss.state, t: boss.t, walked: boss.walked, time });
+    drawUncle(ctx, { state: boss.state, t: boss.t, time, angry: boss.angry, step: boss.moving ? Math.sin(boss.walked / 14) : 0 });
     ctx.restore();
-    if (boss.state === 'beaten' && boss.t > 0.8) {
-      box(ctx, boss.x - 78, boss.y - 225, 156, 46, 23, '#ffffff');
-      ctx.fillStyle = '#4a2a4d';
+    const words = boss.state === 'beaten' && boss.t > 0.8 ? '¡Me rindo!'
+      : boss.state === 'raging' ? '¡GRRR!'
+        : boss.state === 'waiting' && boss.t < 0.6 && this.shout > 0 ? '¡Fuera!' : '';
+    if (words) {
+      const cx = Math.max(cam + 90, Math.min(cam + view.w - 90, boss.x));
+      box(ctx, cx - 78, boss.y - 205, 156, 46, 23, '#ffffff');
+      ctx.fillStyle = boss.angry ? '#d92b2b' : '#4a2a4d';
       ctx.font = `800 25px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('¡Me rindo!', boss.x, boss.y - 201);
+      ctx.fillText(words, cx, boss.y - 181);
       ctx.textAlign = 'start';
+    }
+    if (this.shout > 0) {
+      // Rings of air that push the girls away.
+      for (const lag of [0, 0.12, 0.24]) {
+        const k = 1 - this.shout / 0.8 - lag;
+        if (k <= 0) continue;
+        ctx.globalAlpha = Math.max(0, 0.8 - k);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 12;
+        ctx.beginPath();
+        ctx.arc(boss.x, boss.y - 70, 40 + k * 620, Math.PI * 0.75, Math.PI * 1.25);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(boss.x, boss.y - 70, 40 + k * 620, -Math.PI * 0.25, Math.PI * 0.25);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
     for (const s of boss.shoes) {
       ctx.save();
@@ -880,6 +903,11 @@ export class Renderer {
       const size = 1 + 0.75 * grown + Math.sin(grown * Math.PI) * 0.25;
       ctx.scale(size, size);
     }
+    if (p.bubble?.flung) {
+      ctx.translate(0, -p.h / 2);
+      ctx.rotate((-Math.PI * 4 * p.bubble.t) / p.bubble.duration);
+      ctx.translate(0, p.h / 2);
+    }
     if (hurt !== null) ctx.rotate(Math.sin(hurt * 28) * 0.22 * (1 - hurt));
     drawGirl(ctx, p.id, {
       run: astronaut ? p.runDistance * 0.55 : p.runDistance, moving: Math.abs(p.vx) > 25, inAir: !p.grounded && !p.bubble,
@@ -906,7 +934,7 @@ export class Renderer {
       const rise = 1 - (1 - Math.min(1, hurt * 2)) ** 2;
       drawBreakingHeart(ctx, p.x, p.y - p.h - 12 - rise * 34, 24, hurt);
     }
-    if (!p.bubble) return;
+    if (!p.bubble || p.bubble.flung) return;
     const cy = p.y - p.h / 2;
     circle(ctx, p.x, cy, 50, '#cfefff66');
     ctx.strokeStyle = '#ffffffdd';
@@ -998,7 +1026,7 @@ export class Renderer {
     ctx.fillStyle = '#4a2a4d';
     ctx.fillText('El tío', bx + 16, y + 23);
     for (let i = 0; i < BOSS_HEALTH; i++) {
-      box(ctx, bx + 88 + i * 22, y + 11, 18, 20, 5, i < world.boss.health ? '#ff6a2b' : '#d9cfd6');
+      box(ctx, bx + 88 + i * 22, y + 11, 18, 20, 5, i < world.boss.health ? (world.boss.angry ? '#e02626' : '#ff6a2b') : '#d9cfd6');
     }
   }
 }

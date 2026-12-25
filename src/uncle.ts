@@ -3,7 +3,7 @@ import type { BossState } from './boss';
 /** Everything about how the uncle looks. */
 const LOOK = {
   skin: '#e0aa80', skinShade: '#c98f66', hair: '#241812', hairLight: '#3d2a20',
-  hoodie: '#3f7d5a', hoodieShade: '#2d6045', jeans: '#3c5488', jeansShade: '#2e4170', sole: '#ffb52e',
+  hoodie: '#2c2c34', hoodieShade: '#1b1b21', trousers: '#24242b', trousersShade: '#17171c', sole: '#43c35a',
 };
 const INK = '#2b1d1a';
 
@@ -11,13 +11,15 @@ export interface UnclePose {
   state: BossState;
   /** Seconds in that state. */
   t: number;
-  walked: number;
   time: number;
+  angry?: boolean;
+  /** Swing of his legs, from -1 to 1. */
+  step?: number;
 }
 
 /** A flip-flop, about 34 pixels long. */
 export function drawShoe(ctx: CanvasRenderingContext2D): void {
-  ctx.fillStyle = '#c9780a';
+  ctx.fillStyle = '#1f8a3a';
   ctx.beginPath();
   ctx.ellipse(0, 2, 18, 9, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -25,7 +27,7 @@ export function drawShoe(ctx: CanvasRenderingContext2D): void {
   ctx.beginPath();
   ctx.ellipse(0, 0, 18, 8.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#1d8fd1';
+  ctx.strokeStyle = '#0f5f26';
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -38,11 +40,9 @@ export function drawShoe(ctx: CanvasRenderingContext2D): void {
 /** Draws him looking right with his feet at 0,0. He is about 135 pixels tall. */
 export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void {
   const { state, t, time } = pose;
-  const swing = state === 'walking' ? Math.sin(pose.walked / 14) : 0;
   const hurt = state === 'hit';
   const beaten = state === 'beaten';
-  const dizzy = state === 'dizzy';
-  const crouch = state === 'crouching' ? Math.min(1, t * 4) : hurt ? Math.max(0, 1 - t * 2.5) : 0;
+  const crouch = state === 'rising' ? Math.min(1, t * 4) : hurt ? Math.max(0, 1 - t * 2.5) : 0;
 
   const oval = (x: number, y: number, rx: number, ry: number, color: string, turn = 0) => {
     ctx.fillStyle = color;
@@ -59,7 +59,17 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
     ctx.stroke();
   };
 
+  /** Three white stripes down one side of a leg. */
+  const stripes = (side: 1 | -1, x1: number, y1: number, x2: number, y2: number) => {
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    const [nx, ny] = [-(y2 - y1) / length, (x2 - x1) / length];
+    ctx.lineCap = 'butt';
+    for (const d of [1.6, 4.3, 7].map((v) => v * side)) limb('#ffffff', 1.4, x1 + nx * d, y1 + ny * d, x2 + nx * d, y2 + ny * d);
+    ctx.lineCap = 'round';
+  };
+
   ctx.save();
+  if (pose.angry) ctx.translate(Math.sin(time * 55) * 1.6, 0);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (hurt) ctx.rotate(Math.sin(t * 22) * 0.12 * Math.max(0, 1 - t));
@@ -68,26 +78,30 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
   // Legs. Once beaten he sits on the floor.
   if (beaten) {
     ctx.translate(0, 24);
-    limb(LOOK.jeansShade, 17, -8, -34, 26, -32);
-    limb(LOOK.jeans, 17, 4, -31, 40, -29);
+    limb(LOOK.trousersShade, 17, -8, -34, 26, -32);
+    stripes(-1, -2, -34, 28, -32);
+    limb(LOOK.trousers, 17, 4, -31, 40, -29);
+    stripes(-1, 8, -31, 42, -29);
     oval(36, -34, 7, 10, LOOK.skinShade);
     oval(50, -32, 7, 10, LOOK.skin);
   } else {
-    const air = state === 'jumping' || state === 'arriving' ? 1 : 0;
+    const air = state === 'arriving' ? 1 : 0;
+    const step = (pose.step ?? 0) * 13;
     for (const [x, s, color, skin] of [
-      [-11, -swing, LOOK.jeansShade, LOOK.skinShade], [11, swing, LOOK.jeans, LOOK.skin],
+      [-11, -step, LOOK.trousersShade, LOOK.skinShade], [11, step, LOOK.trousers, LOOK.skin],
     ] as const) {
-      limb(color, 17, x, -42, x + s * 13 - air * 7, -13);
-      oval(x + s * 13 + 5 - air * 7, -5, 12, 6, skin);
-      oval(x + s * 13 + 5 - air * 7, -1.5, 13, 3, LOOK.sole);
+      limb(color, 17, x, -42, x + s - air * 7, -13);
+      stripes(x < 0 ? 1 : -1, x, -40, x + s - air * 7, -11);
+      oval(x + s + 5 - air * 7, -5, 12, 6, skin);
+      oval(x + s + 5 - air * 7, -1.5, 13, 3, LOOK.sole);
     }
   }
 
   // The arm behind.
   const cheer = beaten ? Math.sin(time * 6) * 7 : 0;
   if (beaten) limb(LOOK.hoodieShade, 14, -20, -74, -34, -96 + cheer);
-  else if (dizzy || hurt) limb(LOOK.hoodieShade, 14, -20, -74, -36, -62);
-  else limb(LOOK.hoodieShade, 14, -20, -74, -28 - swing * 9, -48);
+  else if (hurt) limb(LOOK.hoodieShade, 14, -20, -74, -36, -62);
+  else limb(LOOK.hoodieShade, 14, -20, -74, -28, -48);
 
   // Hoodie.
   ctx.fillStyle = LOOK.hoodie;
@@ -107,7 +121,7 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
   limb('#ffffff', 2, 7, -82, 8, -70);
 
   // Hair behind: medium long, down to the shoulders.
-  const sway = Math.sin(time * 3) * 1.5 - swing * 2;
+  const sway = Math.sin(time * 3) * 1.5;
   ctx.fillStyle = LOOK.hair;
   ctx.beginPath();
   ctx.moveTo(-26, -112);
@@ -119,7 +133,26 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
   ctx.fill();
 
   // Head.
-  oval(2, -106, 25, 25, LOOK.skin);
+  const skin = pose.angry ? '#ea8a68' : LOOK.skin;
+  oval(2, -106, 25, 25, skin);
+  // Three days without shaving.
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(2, -106, 25, 25, 0, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#3a262055';
+  ctx.beginPath();
+  ctx.moveTo(-26, -104);
+  ctx.quadraticCurveTo(-10, -98, -3, -100);
+  ctx.quadraticCurveTo(11, -107, 23, -101);
+  ctx.lineTo(30, -104);
+  ctx.lineTo(30, -76);
+  ctx.lineTo(-26, -76);
+  ctx.fill();
+  for (let y = -97; y < -80; y += 3.4) {
+    for (let x = -18 + (y % 2) * 1.7; x < 26; x += 3.6) oval(x, y, 0.6, 0.8, '#24161299');
+  }
+  ctx.restore();
   oval(-20, -102, 5, 6.5, LOOK.skinShade);
 
   // Hair on top, parted, with a lock falling at each side.
@@ -144,15 +177,6 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
   if (hurt || (beaten && t < 1)) {
     for (const [x, d] of [[3, 1], [17, -1]]) limb(INK, 3, x - 4 * d, -110, x + 3 * d, -106, x - 4 * d, -102);
     oval(11, -92, 5, 5, INK);
-  } else if (dizzy) {
-    for (const x of [3, 17]) {
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let a = 0; a < 11; a += 0.5) ctx.lineTo(x + Math.cos(a + time * 8) * a * 0.5, -106 + Math.sin(a + time * 8) * a * 0.5);
-      ctx.stroke();
-    }
-    limb(INK, 2.5, 5, -91, 9, -93, 13, -91, 17, -93);
   } else if (beaten) {
     for (const x of [3, 17]) {
       ctx.strokeStyle = INK;
@@ -170,9 +194,10 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
       oval(x, -105, 5, 6, '#fff');
       oval(x + 1.5, -104, 2.7, 3.7, INK);
     }
-    limb(INK, 4, -4, -116, 7, -112);
-    limb(INK, 4, 24, -116, 14, -112);
-    // A cheeky grin.
+    const cross = pose.angry ? 3 : 0;
+    limb(INK, 4 + cross / 2, -4, -116 - cross, 7, -112 + cross);
+    limb(INK, 4 + cross / 2, 24, -116 - cross, 14, -112 + cross);
+    // A cheeky grin, or clenched teeth.
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2;
@@ -207,15 +232,26 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
     ctx.fill();
     limb(LOOK.hoodie, 14, 20, -75, 36, -90 - cheer);
     oval(39, -94 - cheer, 7, 7, LOOK.skin);
-  } else if (dizzy || hurt) {
+  } else if (hurt) {
     limb(LOOK.hoodie, 14, 20, -75, 38, -62);
     oval(41, -59, 7, 7, LOOK.skin);
   } else {
-    limb(LOOK.hoodie, 14, 20, -75, 26 + swing * 9, -48);
-    oval(27 + swing * 10, -42, 7, 7, LOOK.skin);
+    limb(LOOK.hoodie, 14, 20, -75, 26, -48);
+    oval(27, -42, 7, 7, LOOK.skin);
   }
 
-  if (dizzy || hurt) {
+  if (pose.angry) {
+    // Steam out of his ears.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const k = (time * 1.6 + i / 3) % 1;
+        ctx.globalAlpha = 1 - k;
+        oval(2 + side * (30 + k * 26), -112 - k * 24, 4 + k * 7, 4 + k * 7, '#ffffff');
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (hurt) {
     for (let i = 0; i < 4; i++) {
       const a = time * 5 + (i * Math.PI) / 2;
       const [x, y] = [2 + Math.cos(a) * 36, -146 + Math.sin(a) * 9];

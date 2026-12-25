@@ -1,6 +1,6 @@
 import { Boss, BOSS_H, BOSS_W, type BossEvent } from './boss';
 import { Cat } from './cats';
-import { buildGrid, ROWS, type LevelDef } from './levels';
+import { buildGrid, DEN_COLS, ROWS, type LevelDef } from './levels';
 
 /** Game rules only: no drawing, no sound, no browser. That keeps it testable. */
 
@@ -17,6 +17,8 @@ const BOUNCE_SPEED = 1150; // off a mushroom, about 7 tiles high
 const COYOTE_TIME = 0.14; // can still jump just after leaving an edge
 const JUMP_BUFFER = 0.18; // a jump pressed just before landing still counts
 const RESCUE_SAFE_TIME = 2.5; // seconds without damage after a bubble
+const FLUNG_SAFE_TIME = 1.6;
+const KNOCK_BACK = 330; // pixels
 const REVIVED_HEARTS = 2;
 const FIRE_EVERY = 0.45; // seconds
 const AMMO_LIFE = 1.6;
@@ -61,6 +63,8 @@ export interface Bubble {
   fromY: number;
   toX: number;
   toY: number;
+  /** The uncle sent her flying, so there is no bubble around her. */
+  flung?: boolean;
 }
 
 export interface Player extends Body {
@@ -168,6 +172,7 @@ export class World {
   private readonly gravity: number;
   private readonly jumpScale: number;
   private readonly random: () => number;
+  private shouted = false;
   private lastPower: Power | null = null;
 
   constructor(readonly level: LevelDef, girls: GirlId[], options: WorldOptions = {}) {
@@ -177,12 +182,15 @@ export class World {
     this.random = options.random ?? Math.random;
     this.grid = buildGrid(level);
     this.cols = this.grid[0].length;
-    this.width = this.cols * TILE;
+    this.width = (level.boss ? DEN_COLS : this.cols) * TILE;
     this.theme = level.theme;
     this.readObjects();
     this.players = girls.map((id, i) => this.makePlayer(id, 150 + i * 110, options.hearts?.[id]));
     this.boss = level.boss
-      ? new Boss((ROWS - 2) * TILE, this.width, (kind, x, y) => this.emit(kind, x, y))
+      ? new Boss((ROWS - 2) * TILE, this.width, (kind, x, y) => {
+        this.emit(kind, x, y);
+        if (kind === 'shout') this.shouted = true;
+      })
       : null;
     this.cats = this.players.map((p) => new Cat(p.id, p));
   }
@@ -360,13 +368,13 @@ export class World {
     const k = clamp(b.t / b.duration, 0, 1);
     const ease = k * k * (3 - 2 * k);
     p.x = b.fromX + (b.toX - b.fromX) * ease;
-    p.y = b.fromY + (b.toY - b.fromY) * ease - Math.sin(Math.PI * k) * 110;
+    p.y = b.fromY + (b.toY - b.fromY) * ease - Math.sin(Math.PI * k) * (b.flung ? 230 * b.duration : 110);
     if (k < 1) return;
     p.bubble = null;
     p.safeX = b.toX;
     p.safeY = b.toY;
-    p.safeTime = RESCUE_SAFE_TIME;
-    this.emit('pop', p.x, p.y - p.h / 2);
+    p.safeTime = b.flung ? FLUNG_SAFE_TIME : RESCUE_SAFE_TIME;
+    this.emit(b.flung ? 'thud' : 'pop', p.x, p.y - (b.flung ? 0 : p.h / 2));
   }
 
   private collect(p: Player): void {
@@ -533,22 +541,41 @@ export class World {
       this.won = true;
       const helper = this.players.find((p) => !p.out);
       if (helper) for (const p of this.players) if (p.out) this.revive(p, helper);
-      this.enemies.length = 0;
+      // Off him, so that everybody can see him surrender.
+      for (const p of this.players) {
+        if (p.bubble || Math.abs(p.x - boss.x) > 110) continue;
+        this.fling(p, boss.x + (boss.x > this.width / 2 ? -190 : 190), 0.7);
+      }
       return;
     }
-    // Every other bump shakes a heart loose, and a power box fills up again.
-    if (boss.health % 2 === 0) {
-      this.pickups.push({ kind: 'heart', x: clamp(boss.x, 100, this.width - 100), y: 60, taken: false, falling: true });
-      const row = this.grid.findIndex((cells) => cells.includes('U'));
-      if (row >= 0) this.grid[row][this.grid[row].indexOf('U')] = 'P';
-    }
-    if (boss.phase === 3) {
-      const x = boss.x > this.width / 2 ? 90 : this.width - 90;
-      this.enemies.push({
-        kind: 'slime', state: 'appearing', t: 0, dir: x < boss.x ? 1 : -1, x, y: (ROWS - 2) * TILE,
-        homeX: x, homeY: (ROWS - 2) * TILE, vx: 0, vy: 0, w: 36, h: 32, grounded: true,
-      });
-    }
+    // Every bump shakes a heart loose, in the middle of the room.
+    this.pickups.push({ kind: 'heart', x: this.width / 2, y: 60, taken: false, falling: true });
+  }
+
+  /** His shout sends every girl near him to the end of the room that is furthest from him. */
+  private flingAway(boss: Boss): void {
+    this.players.forEach((p, i) => {
+      if (p.out || p.bubble || Math.abs(p.x - boss.x) > 520) return;
+      const inset = 90 + i * 80;
+      this.fling(p, boss.x > this.width / 2 ? inset : this.width - inset, 1.1);
+    });
+  }
+
+  private fling(p: Player, toX: number, duration: number): void {
+    p.bubble = { t: 0, duration, fromX: p.x, fromY: p.y, toX, toY: (ROWS - 2) * TILE, flung: true };
+    p.vx = p.vy = 0;
+    p.grounded = false;
+  }
+
+  /** The uncle or a flip-flop hit her: she loses a heart and lands further back, so she has to come again. */
+  private knockBack(p: Player, boss: Boss): void {
+    if (p.safeTime > 0) return;
+    this.hurt(p);
+    if (p.out) return;
+    const away = p.x < boss.x ? -1 : 1;
+    const land = clamp(p.x + away * KNOCK_BACK, 60, this.width - 60);
+    // Against the wall there is no room behind her, so she goes over his head.
+    this.fling(p, Math.abs(land - p.x) > 110 ? land : boss.x - away * KNOCK_BACK, 0.8);
   }
 
   private updateBoss(dt: number): void {
@@ -556,25 +583,25 @@ export class World {
     if (!boss) return;
     const inPlay = this.players.filter((p) => !p.out && !p.bubble);
     if (!this.lost) boss.update(dt, inPlay);
+    if (this.shouted) this.flingAway(boss);
+    this.shouted = false;
     if (this.won) return;
     for (const p of inPlay) {
+      if (p.bubble) continue;
       for (const s of boss.shoes) {
         if (Math.abs(s.x - p.x) > 26 || s.y < p.y - p.h - 8 || s.y > p.y + 4) continue;
         s.y = Infinity;
-        if (!World.invincible(p)) this.hurt(p);
+        if (!World.invincible(p)) this.knockBack(p, boss);
       }
-      for (const w of boss.waves) {
-        if (Math.abs(w.x - p.x) < 26 && p.y > boss.y - 22 && !World.invincible(p)) this.hurt(p);
-      }
-      if (!boss.active || p.out) continue;
+      if (!boss.active || p.out || p.bubble) continue;
       if (Math.abs(boss.x - p.x) > (BOSS_W + p.w) / 2 || p.y < boss.y - BOSS_H || p.y - p.h > boss.y) continue;
-      const stomp = p.vy > 40 && p.y < boss.y - BOSS_H * 0.45;
+      const stomp = p.vy > 40 && p.y < boss.y - BOSS_H * 0.35;
       if (stomp) {
         p.vy = -640;
         p.grounded = false;
       }
       if (stomp || World.invincible(p)) this.hitBoss();
-      else this.hurt(p);
+      else if (Math.abs(boss.x - p.x) < BOSS_W / 2) this.knockBack(p, boss); // the edges are forgiving
     }
   }
 
