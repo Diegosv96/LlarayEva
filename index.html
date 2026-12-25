@@ -33,7 +33,7 @@
       <p id="join-hint"></p>
       <fieldset class="levels" hidden>
         <legend>Nivel</legend>
-        <label class="granny"><input type="checkbox" id="with-granny" /><span>Con la abuela</span></label>
+        <label class="granny" id="granny-choice" hidden><input type="checkbox" id="with-granny" /><span>Con la abuela</span></label>
       </fieldset>
       <button type="button" id="controllers">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -42,8 +42,11 @@
         </svg>
         Mandos: <span id="controller-count">0</span>
       </button>
-      <p id="secret-hint"><span aria-hidden="true">★</span> ¡Consigue todas las estrellas para desbloquear un final secreto!</p>
-      <button type="button" id="admin">Administrador</button>
+      <p id="secret-hint"><span aria-hidden="true">★</span><b id="secret-count"></b> <span id="secret-text"></span></p>
+      <div class="admin-corner">
+        <button type="button" id="admin">Administrador</button>
+        <button type="button" id="forget" hidden>Borrar progreso</button>
+      </div>
     </main>
 
     <dialog id="admin-dialog" aria-labelledby="admin-title">

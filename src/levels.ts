@@ -389,9 +389,9 @@ export function buildGrid(level: LevelDef): string[][] {
   return grid;
 }
 
-/** Every star up to a level, the blocks with a star included. */
-export function starsUpTo(index: number): number {
-  return LEVELS.slice(0, index + 1).reduce(
-    (sum, level) => sum + buildGrid(level).flat().filter((cell) => cell === '*' || cell === '?').length, 0,
-  );
+/** Where the stars of a level are, as "column,row", the blocks with a star included. */
+export function starKeys(level: LevelDef): string[] {
+  return buildGrid(level).flatMap((cells, row) => cells.flatMap((cell, col) => (
+    cell === '*' || cell === '?' ? [`${col},${row}`] : []
+  )));
 }

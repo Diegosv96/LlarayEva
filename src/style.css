@@ -236,6 +236,26 @@ kbd {
   box-shadow: 0 0 0 4px var(--ink);
 }
 
+.levels .level {
+  display: grid;
+  justify-items: center;
+}
+
+.levels small {
+  min-height: 1.3em;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.levels .full small {
+  color: #a86200;
+}
+
+.levels .locked {
+  cursor: default;
+  opacity: 0.45;
+}
+
 .levels .granny {
   order: 1;
 }
@@ -265,7 +285,8 @@ kbd {
   border-radius: 999px;
 }
 
-#secret-hint span {
+#secret-hint span:first-child,
+#secret-count {
   color: #ffd93b;
 }
 
@@ -314,10 +335,15 @@ kbd {
 
 /* ---------- admin ---------- */
 
-#admin {
+.admin-corner {
   position: absolute;
   bottom: max(12px, env(safe-area-inset-bottom));
   left: max(12px, env(safe-area-inset-left));
+  display: flex;
+  gap: 8px;
+}
+
+.admin-corner button {
   padding: 6px 14px;
   font-size: 14px;
   font-weight: 700;

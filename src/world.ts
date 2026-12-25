@@ -107,6 +107,8 @@ export interface Pickup {
   x: number;
   y: number;
   taken: boolean;
+  /** They got this star another time: only its shadow is left. */
+  had?: boolean;
   /** Still coming down. */
   falling?: boolean;
 }
@@ -150,6 +152,8 @@ export interface WorldOptions {
   helped?: readonly number[];
   /** Seconds that the grandmother talks before she helps with the uncle. Without it, she stays at home. */
   granny?: number;
+  /** Stars they already have in this level. New ones are added to it. */
+  collected?: Set<string>;
 }
 
 const SOLID = new Set(['#', 'B', '?', 'H', 'P', 'U']);
@@ -175,8 +179,9 @@ export class World {
   readonly bumps = new Map<string, number>();
   goalX = 0;
   stars = 0;
-  /** All the stars there have been so far in this game, for the counter. */
+  /** Stars in the level, for the counter. */
   starGoal = 0;
+  private readonly collected: Set<string>;
   time = 0;
   won = false;
   /** Every girl is out of hearts. */
@@ -201,6 +206,7 @@ export class World {
     this.cols = this.grid[0].length;
     this.width = (level.boss ? DEN_COLS : this.cols) * TILE;
     this.theme = level.theme;
+    this.collected = options.collected ?? new Set();
     this.readObjects();
     // In the uncle's room it goes in the corner, out of his way.
     if (options.powerBox) this.grid[ROWS - 5][level.boss ? 1 : 7] = 'P';
@@ -247,9 +253,17 @@ export class World {
         const cell = this.grid[row][col];
         const x = (col + 0.5) * TILE;
         const feet = (row + 1) * TILE;
+        if (cell === '*' || cell === '?') {
+          this.starGoal++;
+          if (this.collected.has(`${col},${row}`)) {
+            this.stars++;
+            if (cell === '?') this.grid[row][col] = 'U';
+          }
+        }
         if (cell === '*' || cell === 'h') {
           this.pickups.push({
             kind: cell === '*' ? 'star' : 'heart', x, y: feet - TILE / 2, taken: false,
+            had: cell === '*' && this.collected.has(`${col},${row}`),
           });
         } else if (cell === 'T') {
           this.mushrooms.push({ x, y: feet, squash: 0 });
@@ -476,7 +490,7 @@ export class World {
   /** The mushroom that helps also gets her the stars over the water, so that none is lost. */
   private collectOver(p: Player, b: Bubble): void {
     for (const item of this.pickups) {
-      if (item.taken || item.x < b.fromX || item.x > Math.min(p.x + 20, b.toX)) continue;
+      if (item.taken || item.had || item.x < b.fromX || item.x > Math.min(p.x + 20, b.toX)) continue;
       item.taken = true;
       this.gain(item.kind, p, item.x, item.y);
     }
@@ -484,7 +498,7 @@ export class World {
 
   private collect(p: Player): void {
     for (const item of this.pickups) {
-      if (item.taken) continue;
+      if (item.taken || item.had) continue;
       if (Math.abs(item.x - p.x) > 38 || item.y < p.y - p.h - 22 || item.y > p.y + 14) continue;
       item.taken = true;
       this.gain(item.kind, p, item.x, item.y);
@@ -492,12 +506,17 @@ export class World {
   }
 
   private gain(kind: Pickup['kind'], p: Player, x: number, y: number): void {
-    if (kind === 'star') this.stars++;
+    if (kind === 'star') this.gotStar(Math.floor(x / TILE), Math.floor(y / TILE));
     else {
       p.hearts = Math.min(MAX_HEARTS, p.hearts + 1);
       for (const q of this.players) if (q.out) this.revive(q, p);
     }
     this.emit(kind, x, y);
+  }
+
+  private gotStar(col: number, row: number): void {
+    this.stars++;
+    this.collected.add(`${col},${row}`);
   }
 
   private hitBlock(col: number, row: number): void {
@@ -508,7 +527,7 @@ export class World {
     this.bumps.set(`${col},${row}`, 0.2);
     if (cell === '?') {
       this.grid[row][col] = 'U';
-      this.stars++;
+      this.gotStar(col, row);
       this.emit('star', x, y - 20);
     } else if (cell === 'H') {
       this.grid[row][col] = 'U';

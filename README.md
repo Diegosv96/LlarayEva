@@ -27,7 +27,10 @@ any button to choose. Holding **Start** for a second and a half during a game go
 If an unofficial controller has its buttons mixed up, open **Mandos** in the menu and choose
 **Enseñar botones**. The game asks for left, right and jump, and remembers them for that model.
 
-- There are seven levels, each a bit harder than the one before. Every game starts at the first.
+- There are seven levels, each a bit harder than the one before. The menu lets them play again any
+  level they have reached, and goes on from the last one.
+- Levels passed and stars are kept in the browser (`localStorage`), so each browser has its own game.
+  Stars from different tries add up, and those they already have show as a faint shadow.
 - Each girl has 7 hearts, and keeps the ones she has left for the next level. Touching a baddie breaks one, and jumping
   on it squashes it. Hedgehogs can't be jumped on.
 - Falling in the water costs nothing: a bubble carries her back.
@@ -44,14 +47,15 @@ If an unofficial controller has its buttons mixed up, open **Mandos** in the men
 - After losing three times in a level, a power box waits for them at the beginning of it.
 - With every star in the game, their grandmother comes to help with the uncle. Her slippers send him flying
   and take health from him, but the last bump has to come from the girls. The counter shows the stars they
-  have and how many there have been so far.
+  have in the level and how many there are.
 - A girl who is left behind is carried to her friend.
 
 Each girl has a cat that follows her everywhere but into the uncle's room: a brown one and an orange one. Nothing can hurt them.
 
 ### Admin mode
 
-**Administrador**, in the corner of the menu, asks for a password and then shows a level selector.
+**Administrador**, in the corner of the menu, asks for a password and then opens every level and offers to delete the
+progress. Nothing the admin plays is saved.
 It only keeps the children out: the page is public, so it protects nothing. `src/admin.ts` holds a hash.
 
 ### On the television
