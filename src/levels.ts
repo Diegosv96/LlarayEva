@@ -314,14 +314,14 @@ const GOAL = [
   '#################',
 ];
 
+// The room ends at DEN_COLS. The rest is only seen on very wide screens.
+export const DEN_COLS = 22;
 const DEN = [
-  '          P       P          ',
-  '                             ',
-  '   ====                 ==== ',
-  '                             ',
-  '                             ',
-  '#############################',
-  '#############################',
+  '        ====                            ',
+  '                                        ',
+  '                                        ',
+  '########################################',
+  '########################################',
 ];
 
 /** Each level is a little harder than the one before. A test checks it. */
@@ -371,7 +371,7 @@ export const LEVELS: LevelDef[] = [
       TOWERS, HEART_BLOCK, GUARDED_PIT, PATROL, STEPPING_CLOUDS, REST, STARS, GOAL,
     ],
   },
-  { name: '¡Acaba con el tío!', theme: 'den', speed: 1.4, mercy: 2, boss: true, pieces: [DEN] },
+  { name: '¡Acaba con el tío!', theme: 'den', speed: 1.4, mercy: 2.2, boss: true, pieces: [DEN] },
 ];
 
 /** Joins the pieces into one grid, indexed as grid[row][column]. */

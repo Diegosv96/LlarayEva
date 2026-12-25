@@ -1,13 +1,26 @@
-/** The uncle: walks after the girls, throws flip-flops, jumps, and gives up after enough bumps on the head. */
+/**
+ * The uncle. He paces around the room and throws flip-flops. The girls have to reach him and jump on
+ * his head. When he gets up again, he sends them flying to the end of the room that is furthest away.
+ */
 
-export const BOSS_HEALTH = 8;
+export const BOSS_HEALTH = 6;
 export const BOSS_W = 70;
 export const BOSS_H = 118;
-const DIZZY_AFTER_HIT = 1.5;
-const LANDING_REST = 1.7; // the best moment to jump on him
+const DIZZY_TIME = 1.7; // with stars around his head
+const RISE_TIME = 0.45; // the shout comes at the end of it
+const RAGE_TIME = 1.5;
+const AIM_TIME = 0.5;
 const FALL = 1500;
+const WALK = [50, 65, 90];
+/** Where he walks to, one after another, as parts of the room's width. */
+const SPOTS = [0.6, 0.9, 0.4, 0.82, 0.15, 0.7];
+const PERSONAL_SPACE = 150; // he stops walking when a girl is this close in front
+/** Seconds between throws in each phase. The last one is when he is angry. */
+const REST = [2, 1.6, 0.6];
+/** Low ones slide along the floor and must be jumped. High ones come down on a girl. */
+const THROWS: ('low' | 'high')[] = ['low', 'high', 'low', 'low', 'high'];
 
-export type BossState = 'arriving' | 'walking' | 'aiming' | 'crouching' | 'jumping' | 'dizzy' | 'hit' | 'beaten';
+export type BossState = 'arriving' | 'waiting' | 'aiming' | 'hit' | 'rising' | 'raging' | 'beaten';
 
 export interface Shoe {
   x: number;
@@ -15,13 +28,7 @@ export interface Shoe {
   vx: number;
   vy: number;
   spin: number;
-}
-
-/** A bump in the ground that runs away from where he landed. */
-export interface Wave {
-  x: number;
-  dir: 1 | -1;
-  life: number;
+  low: boolean;
 }
 
 export interface Target {
@@ -29,44 +36,45 @@ export interface Target {
   y: number;
 }
 
-export type BossEvent = 'thud' | 'throw' | 'bossHit' | 'beaten';
+export type BossEvent = 'thud' | 'throw' | 'bossHit' | 'shout' | 'rage' | 'beaten';
 
 export class Boss {
   x: number;
   y = -60;
-  vx = 0;
   vy = 0;
   dir: 1 | -1 = -1;
+  walked = 0;
+  /** Walking right now. */
+  moving = false;
   state: BossState = 'arriving';
   /** Seconds in the current state. */
   t = 0;
   health = BOSS_HEALTH;
-  walked = 0;
   readonly shoes: Shoe[] = [];
-  readonly waves: Wave[] = [];
-  private nextJump = false;
+  private thrown = 0;
+  private spot = 0;
 
   constructor(
-    private readonly floor: number,
+    /** The ground under him. */
+    readonly ground: number,
     private readonly width: number,
     private readonly emit: (kind: BossEvent, x: number, y: number) => void,
   ) {
-    this.x = width * 0.68;
+    this.x = width - 95;
   }
 
-  /** The ground under him, for his shadow and the waves. */
-  get ground(): number {
-    return this.floor;
-  }
-
-  /** 1 to 3. He gets quicker, and learns to jump in the second. */
+  /** 1 to 3. In the last one he is angry. */
   get phase(): number {
-    return this.health > 5 ? 1 : this.health > 2 ? 2 : 3;
+    return this.health > 4 ? 1 : this.health > 2 ? 2 : 3;
+  }
+
+  get angry(): boolean {
+    return this.phase === 3 && ['waiting', 'aiming', 'raging'].includes(this.state);
   }
 
   /** Can he be hit, and can he hurt? */
   get active(): boolean {
-    return !['arriving', 'hit', 'beaten'].includes(this.state);
+    return this.state === 'waiting' || this.state === 'aiming' || this.state === 'raging';
   }
 
   private become(state: BossState): void {
@@ -77,105 +85,89 @@ export class Boss {
   update(dt: number, targets: Target[]): void {
     this.t += dt;
     this.moveShoes(dt);
-    this.moveWaves(dt);
-
-    const target = targets.reduce<Target | null>(
-      (best, q) => (!best || Math.abs(q.x - this.x) < Math.abs(best.x - this.x) ? q : best), null,
-    );
-    const facing = target && target.x > this.x ? 1 : -1;
+    this.moving = false;
 
     switch (this.state) {
       case 'arriving':
-        if (this.t < 1.2) return;
-        this.fall(dt);
-        if (this.y >= this.floor) this.land('walking');
+        if (this.t < 0.6) return;
+        this.vy += FALL * dt;
+        this.y = Math.min(this.ground, this.y + this.vy * dt);
+        if (this.y < this.ground) return;
+        this.emit('thud', this.x, this.ground);
+        this.become('waiting');
         break;
-      case 'walking': {
-        if (target && Math.abs(target.x - this.x) > 20) this.dir = facing;
-        const step = this.dir * [50, 68, 88][this.phase - 1] * dt;
-        this.x = this.inside(this.x + step);
-        this.walked += Math.abs(step);
-        if (this.t > [2.3, 1.9, 1.5][this.phase - 1]) {
-          this.become(this.phase > 1 && this.nextJump ? 'crouching' : 'aiming');
-          this.nextJump = !this.nextJump;
-        }
+      case 'waiting':
+        this.walk(dt, targets);
+        if (this.t > REST[this.phase - 1]) this.become('aiming');
         break;
-      }
       case 'aiming':
-        this.dir = facing;
-        if (this.t > 0.6) {
-          this.throwShoes(target);
-          this.become('walking');
-        }
-        break;
-      case 'crouching':
-        this.dir = facing;
-        if (this.t > 0.6) {
-          this.vy = -720;
-          this.vx = Math.max(-280, Math.min(280, ((target?.x ?? this.x) - this.x) / 0.96));
-          this.become('jumping');
-        }
-        break;
-      case 'jumping':
-        this.x = this.inside(this.x + this.vx * dt);
-        this.fall(dt);
-        if (this.y >= this.floor) {
-          for (const dir of [-1, 1] as const) this.waves.push({ x: this.x + dir * 40, dir, life: 1.1 });
-          this.land('dizzy');
-        }
-        break;
-      case 'dizzy':
-        if (this.t > LANDING_REST) this.become('walking');
+        this.dir = (this.nextTarget(targets)?.x ?? 0) > this.x ? 1 : -1;
+        if (this.t < (this.phase === 3 ? AIM_TIME * 0.7 : AIM_TIME)) return;
+        this.throwShoe(targets);
+        this.become('waiting');
         break;
       case 'hit':
-        this.fall(dt);
-        if (this.t > DIZZY_AFTER_HIT) this.become('walking');
+        if (this.t > DIZZY_TIME) this.become('rising');
         break;
-      case 'beaten':
-        this.fall(dt);
+      case 'rising':
+        if (this.t < RISE_TIME) return;
+        this.emit('shout', this.x, this.y - BOSS_H / 2);
+        if (this.health === 2) {
+          this.become('raging');
+          this.emit('rage', this.x, this.y - BOSS_H);
+        } else this.become('waiting');
+        break;
+      case 'raging':
+        if (this.t > RAGE_TIME) this.become('aiming');
         break;
     }
+  }
+
+  private walk(dt: number, targets: Target[]): void {
+    const goal = SPOTS[this.spot % SPOTS.length] * this.width;
+    this.dir = goal > this.x ? 1 : -1;
+    const blocked = targets.some((q) => {
+      const ahead = (q.x - this.x) * this.dir;
+      return ahead > 0 && ahead < PERSONAL_SPACE;
+    });
+    if (blocked) return;
+    const step = Math.min(WALK[this.phase - 1] * dt, Math.abs(goal - this.x));
+    this.x += this.dir * step;
+    this.walked += step;
+    this.moving = true;
+    if (Math.abs(goal - this.x) < 1) this.spot++;
   }
 
   /** Returns true if it counted. */
   hit(): boolean {
     if (!this.active) return false;
     this.health--;
+    this.shoes.length = 0;
     this.emit('bossHit', this.x, this.y - BOSS_H);
     if (this.health > 0) this.become('hit');
     else {
       this.become('beaten');
-      this.shoes.length = 0;
-      this.waves.length = 0;
       this.emit('beaten', this.x, this.y - BOSS_H / 2);
     }
     return true;
   }
 
-  private inside(x: number): number {
-    return Math.max(60, Math.min(this.width - 60, x));
+  private nextTarget(targets: Target[]): Target | undefined {
+    return targets[this.thrown % Math.max(1, targets.length)];
   }
 
-  private fall(dt: number): void {
-    this.vy += FALL * dt;
-    this.y = Math.min(this.floor, this.y + this.vy * dt);
-    if (this.y === this.floor && this.state !== 'arriving' && this.state !== 'jumping') this.vy = 0;
-  }
-
-  private land(next: BossState): void {
-    this.vx = this.vy = 0;
-    this.emit('thud', this.x, this.floor);
-    this.become(next);
-  }
-
-  private throwShoes(target: Target | null): void {
-    const x = this.x + this.dir * 30;
-    const y = this.y - 90;
-    const distance = Math.max(-520, Math.min(520, (target?.x ?? this.x + this.dir * 200) - x));
-    const times = this.phase === 3 ? [1.15, 0.85] : [1.15];
-    for (const time of times) {
+  private throwShoe(targets: Target[]): void {
+    const x = this.x + this.dir * 34;
+    const y = this.y - 100;
+    const target = this.nextTarget(targets);
+    const kind = THROWS[this.thrown++ % THROWS.length];
+    if (kind === 'low' || !target) {
+      this.shoes.push({ x, y, vx: this.dir * [270, 310, 350][this.phase - 1], vy: 60, spin: 0, low: true });
+    } else {
+      const time = this.phase === 3 ? 1 : 1.2;
       this.shoes.push({
-        x, y, vx: distance / time, vy: (this.floor - 24 - y) / time - (800 * time) / 2, spin: 0,
+        x, y, vx: (target.x - x) / time, vy: (this.ground - 24 - y) / time - (800 * time) / 2,
+        spin: 0, low: false,
       });
     }
     this.emit('throw', x, y);
@@ -186,18 +178,14 @@ export class Boss {
       s.vy += 800 * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      s.spin += dt * 11;
+      s.spin += Math.sign(s.vx) * dt * 11;
+      if (s.low && s.y > this.ground - 17) {
+        s.y = this.ground - 17;
+        s.vy = 0;
+      }
     }
     for (let i = this.shoes.length - 1; i >= 0; i--) {
-      if (this.shoes[i].y > this.floor - 8) this.shoes.splice(i, 1);
+      if (this.shoes[i].y > this.ground - 8 || this.shoes[i].x < -30 || this.shoes[i].x > this.width + 30) this.shoes.splice(i, 1);
     }
-  }
-
-  private moveWaves(dt: number): void {
-    for (const w of this.waves) {
-      w.x += w.dir * 250 * dt;
-      w.life -= dt;
-    }
-    for (let i = this.waves.length - 1; i >= 0; i--) if (this.waves[i].life <= 0) this.waves.splice(i, 1);
   }
 }

@@ -19,6 +19,8 @@ const EFFECTS: Partial<Record<EventKind, { wave: OscillatorType; notes: Note[]; 
   lose: { wave: 'triangle', notes: [[523, 0, 0.2], [494, 0.2, 0.2], [440, 0.4, 0.2], [349, 0.6, 0.5]] },
   thud: { wave: 'triangle', notes: [[95, 0, 0.35]], slide: 0.4 },
   throw: { wave: 'sine', notes: [[420, 0, 0.2]], slide: 1.9 },
+  shout: { wave: 'square', notes: [[170, 0, 0.35], [120, 0.05, 0.4]], slide: 0.5 },
+  rage: { wave: 'square', notes: [[110, 0, 0.18], [147, 0.18, 0.18], [196, 0.36, 0.5]], slide: 1.2 },
   bossHit: { wave: 'square', notes: [[220, 0, 0.12], [150, 0.1, 0.22]], slide: 0.6 },
   beaten: { wave: 'triangle', notes: [[700, 0, 0.7]], slide: 0.15 },
   win: {
