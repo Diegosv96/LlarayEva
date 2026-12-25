@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LEVELS } from '../src/levels';
-import { MAX_HEARTS, TILE, World, type Controls, type Player } from '../src/world';
+import { BOSS_HEALTH } from '../src/boss';
+import { buildGrid, LEVELS } from '../src/levels';
+import { MAX_HEARTS, POWER_TIME, TILE, World, type Controls, type Player, type Power } from '../src/world';
 
 const DT = 1 / 60;
 const VIEW = 1000;
@@ -10,7 +11,7 @@ const idle = (): Controls => ({ left: false, right: false, jump: false });
 function simpleRunner(w: World, p: Player): Controls {
   const col = Math.floor((p.x + 34) / TILE);
   const feet = Math.round(p.y / TILE);
-  const solid = (c: number, r: number) => '#B?HU='.includes(w.grid[r]?.[c] ?? ' ') && !!w.grid[r]?.[c]?.trim();
+  const solid = (c: number, r: number) => '#B?HPU='.includes(w.grid[r]?.[c] ?? ' ') && !!w.grid[r]?.[c]?.trim();
   const wall = solid(col, feet - 1);
   const pit = ![feet, feet + 1, feet + 2, feet + 3].some((r) => solid(col, r));
   return { left: false, right: true, jump: p.grounded && !p.jumpHeld && (wall || pit) };
@@ -24,19 +25,49 @@ function play(w: World, seconds: number, drive: (p: Player, i: number) => Contro
   return Infinity;
 }
 
-describe.each(LEVELS.map((level, i) => [i + 1, level] as const))('level %i', (_n, level) => {
+/** Only for finishing the map: enemies are left out, and hearts never run out. */
+function calm(w: World): World {
+  w.enemies.length = 0;
+  return w;
+}
+const refill = (w: World) => w.players.forEach((p) => (p.hearts = MAX_HEARTS));
+
+const WALKS = LEVELS.filter((l) => !l.boss);
+
+describe.each(WALKS.map((level, i) => [i + 1, level] as const))('level %i', (_n, level) => {
   it.each(['dark', 'blonde'] as const)('can be finished alone by the %s girl', (girl) => {
-    const w = new World(level, [girl]);
-    expect(play(w, 180, (p) => simpleRunner(w, p))).toBeLessThan(180);
+    const w = calm(new World(level, [girl]));
+    expect(play(w, 200, (p) => (refill(w), simpleRunner(w, p)))).toBeLessThan(200);
   });
 
   it('can be finished when only one of the two girls plays', () => {
-    const w = new World(level, ['dark', 'blonde']);
-    expect(play(w, 180, (p, i) => (i === 0 ? simpleRunner(w, p) : idle()))).toBeLessThan(180);
+    const w = calm(new World(level, ['dark', 'blonde']));
+    const drive = (p: Player, i: number) => (refill(w), i === 0 ? simpleRunner(w, p) : idle());
+    expect(play(w, 200, drive)).toBeLessThan(200);
     for (let t = 0; t < 3; t += DT) w.update(DT, [idle(), idle()], VIEW);
     expect(Math.abs(w.players[0].x - w.players[1].x)).toBeLessThan(250);
   });
+});
 
+describe('the adventure', () => {
+  it('gets harder with every level', () => {
+    const danger = WALKS.map((level) => {
+      const grid = buildGrid(level);
+      const baddies = grid.flat().filter((c) => 'sfb'.includes(c) && c !== ' ').length;
+      const hedgehogs = grid.flat().filter((c) => c === 'e').length;
+      const water = grid[grid.length - 1].filter((c) => c === ' ').length;
+      return (baddies + hedgehogs * 1.5) * level.speed / level.mercy + water * 0.1;
+    });
+    for (let i = 1; i < danger.length; i++) expect(danger[i]).toBeGreaterThan(danger[i - 1]);
+  });
+
+  it('has the Moon fifth and the uncle last', () => {
+    expect(LEVELS[4].theme).toBe('moon');
+    expect(LEVELS.map((l) => Boolean(l.boss))).toEqual([false, false, false, false, false, false, true]);
+  });
+});
+
+describe.each(LEVELS.map((level, i) => [i + 1, level] as const))('level %i', (_n, level) => {
   it('survives random button mashing', () => {
     const w = new World(level, ['dark', 'blonde']);
     let seed = 7;
@@ -51,7 +82,7 @@ describe.each(LEVELS.map((level, i) => [i + 1, level] as const))('level %i', (_n
       w.update(DT, held, VIEW);
       for (const p of w.players) {
         expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
-        expect(p.hearts).toBeGreaterThanOrEqual(p.bubble ? 0 : 1);
+        expect(p.hearts > 0).toBe(!p.out);
         expect(p.hearts).toBeLessThanOrEqual(MAX_HEARTS);
       }
     }
@@ -60,30 +91,41 @@ describe.each(LEVELS.map((level, i) => [i + 1, level] as const))('level %i', (_n
 
 describe('being kind to small children', () => {
   const flat = (middle: string) => ({
-    theme: 'meadow' as const,
+    name: '', theme: 'meadow' as const, speed: 1, mercy: 2.5,
     pieces: [[middle, '#'.repeat(middle.length), '#'.repeat(middle.length)]],
   });
 
-  it('gives the hearts back after losing them all, without ending the game', () => {
-    const w = new World(flat('        s        F  '), ['dark']);
-    const p = w.players[0];
-    p.hearts = 1;
-    let bubbled = false;
-    for (let t = 0; t < 8 && !bubbled; t += DT) {
-      w.update(DT, [{ ...idle(), right: p.x < 350 }], VIEW);
-      bubbled = p.bubble !== null;
-    }
-    expect(bubbled).toBe(true);
-    expect(p.hearts).toBe(0);
-    expect(p.hurtTime).toBeGreaterThan(0);
-    for (let t = 0; t < 3.1; t += DT) w.update(DT, [idle()], VIEW);
-    expect(p.bubble).toBeNull();
-    expect(p.hearts).toBe(MAX_HEARTS);
+  const push = (w: World, seconds: number, right = false) => {
+    for (let t = 0; t < seconds; t += DT) w.update(DT, w.players.map(() => ({ ...idle(), right })), VIEW);
+  };
+
+  it('ends the game when a girl playing alone loses her last heart', () => {
+    const w = new World(flat('        s        F  '), ['dark'], { hearts: { dark: 1 } });
+    push(w, 8, true);
+    expect(w.lost).toBe(true);
+    expect(w.won).toBe(false);
+    expect(w.events.filter((e) => e.kind === 'lose').length).toBe(1);
+  });
+
+  it('goes on while one girl is left, and a heart brings the other back', () => {
+    const w = new World(flat('         s     h      F  '), ['dark', 'blonde'], { hearts: { blonde: 1 } });
+    const [p, q] = w.players;
+    p.safeTime = 99;
+    push(w, 6); // the slime walks up to them
+    expect([p.out, q.out, w.lost]).toEqual([false, true, false]);
+    push(w, 3.5, true);
+    expect(q.out).toBe(false);
+    expect(q.hearts).toBe(2);
+  });
+
+  it('starts with the hearts from the level before', () => {
+    const w = new World(LEVELS[1], ['dark', 'blonde'], { hearts: { dark: 3, blonde: 5 } });
+    expect(w.players.map((p) => p.hearts)).toEqual([3, 5]);
   });
 
   it('takes no heart for falling into the water', () => {
     const ground = '#######      #######';
-    const w = new World({ theme: 'meadow', pieces: [['                 F  ', ground, ground]] }, ['blonde']);
+    const w = new World({ ...flat(' '), pieces: [['                 F  ', ground, ground]] }, ['blonde']);
     const p = w.players[0];
     for (let t = 0; t < 6 && !p.bubble; t += DT) w.update(DT, [{ ...idle(), right: true }], VIEW);
     expect(p.bubble).not.toBeNull();
@@ -105,36 +147,66 @@ describe('being kind to small children', () => {
     expect(Math.abs(w.players[0].x - w.players[1].x)).toBeLessThan(300);
   });
 
-  it.each([
-    [0, 'rainbow'], [0.4, 'giant'],
-  ] as const)('protects both girls after a present (%d: %s)', (random, power) => {
-    const w = new World(flat('       s          F  '), ['dark', 'blonde'], () => random);
-    // Built by hand, because these small maps have no sky to put a block in.
-    w.grid[6][3] = 'G';
-    const [p, q] = w.players;
-    p.x = 3.5 * TILE;
+  /** Puts a box above the first girl and lets her open it. */
+  function withPower(power: Power, map = '       s          F  '): World {
+    const all = Object.keys(POWER_TIME);
+    const w = new World(flat(map), ['dark', 'blonde'], { random: () => all.indexOf(power) / all.length + 0.01 });
+    w.grid[6][3] = 'P';
+    w.players[0].x = 3.5 * TILE;
     for (let t = 0; t < 1.2; t += DT) w.update(DT, [{ ...idle(), jump: t < 0.1 }, idle()], VIEW);
-    expect([p.power, q.power]).toEqual([power, power]);
+    expect(w.players.map((p) => p.power)).toEqual([power, power]);
+    return w;
+  }
+
+  it.each(['rainbow', 'giant'] as const)('%s pops baddies, hurts nobody and wears off', (power) => {
+    const w = withPower(power);
+    const [p] = w.players;
     const [e] = w.enemies;
     for (let t = 0; t < 4 && e.state !== 'squashed'; t += DT) {
       w.update(DT, [{ ...idle(), right: e.x > p.x, left: e.x < p.x }, idle()], VIEW);
     }
     expect(e.state).toBe('squashed');
-    expect(p.hearts + q.hearts).toBe(2 * MAX_HEARTS);
-    for (let t = 0; t < 9; t += DT) w.update(DT, [idle(), idle()], VIEW);
+    push(w, 9);
     expect(p.power).toBeNull();
+    expect(p.hearts).toBe(MAX_HEARTS);
   });
 
-  it('rains stars that all come down within reach', () => {
-    const w = new World(flat('                  F  '), ['dark'], () => 0.99);
-    w.grid[6][3] = 'G';
-    w.players[0].x = 3.5 * TILE;
-    for (let t = 0; t < 5; t += DT) w.update(DT, [{ ...idle(), jump: t < 0.1 }], VIEW);
-    expect(w.pickups.length).toBe(14);
-    for (const s of w.pickups) {
-      expect(s.falling === false || s.taken).toBe(true);
-      if (!s.taken) expect(s.y).toBeGreaterThan(5 * TILE);
-    }
+  it('fire beats a baddie from a distance, even a hedgehog', () => {
+    const w = withPower('fire', '        e         F  ');
+    push(w, 2.5);
+    expect(w.enemies[0].state).toBe('squashed');
+    expect(w.players[0].hearts).toBe(MAX_HEARTS);
+  });
+
+  it('wings let her climb by pressing jump again and again', () => {
+    const w = withPower('wings', '                  F  ');
+    const p = w.players[0];
+    p.x = 8 * TILE;
+    for (let i = 0; i < 90; i++) w.update(DT, [{ ...idle(), jump: i % 20 < 5 }, idle()], VIEW);
+    expect(10 * TILE - p.y).toBeGreaterThan(4 * TILE);
+  });
+
+  it('the shield takes one hit', () => {
+    const w = withPower('shield', '                  F  ');
+    const p = w.players[0];
+    p.safeTime = 0;
+    w.enemies.push({
+      kind: 'hedgehog', state: 'alive', t: 0, dir: 1, x: p.x, y: p.y, homeX: p.x, homeY: p.y,
+      vx: 0, vy: 0, w: 36, h: 32, grounded: true,
+    });
+    push(w, 0.1);
+    expect(p.power).toBeNull();
+    expect(p.hearts).toBe(MAX_HEARTS);
+  });
+
+  it('a hedgehog cannot be jumped on', () => {
+    const w = new World(flat('        e        F  '), ['dark']);
+    const [p, e] = [w.players[0], w.enemies[0]];
+    push(w, 1.5);
+    Object.assign(p, { x: e.x, y: e.y - 120, grounded: false });
+    push(w, 0.6);
+    expect(e.state).toBe('alive');
+    expect(p.hearts).toBe(MAX_HEARTS - 1);
   });
 
   it('bounces her off a mushroom, much higher than a jump', () => {
@@ -156,5 +228,38 @@ describe('being kind to small children', () => {
     for (let t = 0; t < 1; t += DT) w.update(DT, [idle()], VIEW);
     expect(e.state).toBe('squashed');
     expect(p.hearts).toBe(MAX_HEARTS);
+  });
+});
+
+describe('the uncle', () => {
+  const den = LEVELS[LEVELS.length - 1];
+
+  /** Runs at him and jumps, as a child would. */
+  const attack = (w: World, p: Player): Controls => {
+    const dx = w.boss!.x - p.x;
+    const near = Math.abs(dx) < 150;
+    return { left: dx < -8, right: dx > 8, jump: near && !p.jumpHeld };
+  };
+
+  it.each([['dark'], ['blonde'], ['dark', 'blonde']] as const)('can be beaten by %s %s', (...girls) => {
+    const w = new World(den, girls.filter(Boolean) as ('dark' | 'blonde')[]);
+    const time = play(w, 120, (p) => (refill(w), attack(w, p)));
+    expect(time).toBeLessThan(120);
+    expect(w.boss!.health).toBe(0);
+    expect(w.players.every((p) => !p.out)).toBe(true);
+  });
+
+  it('fights back', () => {
+    const w = new World(den, ['dark']);
+    for (let t = 0; t < 90 && !w.lost; t += DT) w.update(DT, [idle()], VIEW);
+    expect(w.lost).toBe(true);
+    expect(w.boss!.health).toBe(BOSS_HEALTH);
+  });
+
+  it('drops hearts and gets quicker as he loses', () => {
+    const w = new World(den, ['dark']);
+    play(w, 120, (p) => (refill(w), attack(w, p)));
+    expect(w.pickups.filter((i) => i.kind === 'heart').length).toBe(3);
+    expect(w.boss!.phase).toBe(3);
   });
 });

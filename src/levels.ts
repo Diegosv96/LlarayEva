@@ -5,18 +5,26 @@
  *   #  ground          =  cloud you can jump up through
  *   B  solid block     ?  block with a star     H  block with a heart
  *   *  star            h  heart                 F  the house at the end
- *   G  present: a surprise inside                T  bouncy mushroom
+ *   P  box with a power     T  bouncy mushroom
  *   s  slime           f  frog                  b  bee
+ *   e  hedgehog: its spikes can't be jumped on
  */
 export const ROWS = 12;
 
-export type ThemeName = 'meadow' | 'beach' | 'snow' | 'candy' | 'forest' | 'moon';
+export type ThemeName = 'meadow' | 'beach' | 'snow' | 'candy' | 'moon' | 'forest' | 'den';
 
 export interface LevelDef {
+  name: string;
   theme: ThemeName;
-  /** Below 1, everybody jumps higher and falls more slowly. */
-  gravity?: number;
   pieces: string[][];
+  /** How fast the baddies are. 1 is slow. */
+  speed: number;
+  /** Seconds a girl can't be hurt again after losing a heart. */
+  mercy: number;
+  /** Below 1, everybody jumps higher and floats down. */
+  gravity?: number;
+  /** Ends by beating the uncle instead of reaching the house. */
+  boss?: boolean;
 }
 
 const START = [
@@ -143,8 +151,8 @@ const REST = [
   '########',
 ];
 
-const PRESENT = [
-  '    G     ',
+const POWER_BOX = [
+  '    P     ',
   '          ',
   '        s ',
   '##########',
@@ -187,12 +195,12 @@ const BOUNCE_PIT = [
 ];
 
 const STEPPING_CLOUDS = [
-  '   *     *     *    ',
-  '                    ',
-  '  ===   ===   ===   ',
-  '                    ',
-  '##  ##  ##  ##  ####',
-  '##  ##  ##  ##  ####',
+  '   *    *    *        ',
+  '                      ',
+  '  ====  ==   ==       ',
+  '                      ',
+  '###  ###  ###  #######',
+  '###  ###  ###  #######',
 ];
 
 const WALL_OF_BLOCKS = [
@@ -215,7 +223,7 @@ const BEES = [
 ];
 
 const PYRAMID = [
-  '        G        ',
+  '        P        ',
   '                 ',
   '                 ',
   '       ###       ',
@@ -233,6 +241,72 @@ const WIDE_PITS = [
   '###   ####   ####',
 ];
 
+const HEDGEHOG = [
+  '     **     ',
+  '    *  *    ',
+  '      e     ',
+  '############',
+  '############',
+];
+
+const HEDGEHOG_HILL = [
+  '       **       ',
+  '                ',
+  '       e        ',
+  '    ########    ',
+  '  ############  ',
+  '################',
+  '################',
+];
+
+const PATROL = [
+  '       b          ',
+  '   *      *    *  ',
+  '    s   s    f    ',
+  '##################',
+  '##################',
+];
+
+/** Only clouds over the water. */
+const CLOUD_CROSSING = [
+  '    *     *     *     ',
+  '                      ',
+  '   ===   ===   ===    ',
+  '                      ',
+  '##                  ##',
+  '##                  ##',
+];
+
+const GUARDED_PIT = [
+  '      b       ',
+  '   *     *    ',
+  '              ',
+  '#####  #######',
+  '#####  #######',
+];
+
+const MOON_PITS = [
+  '      ***        ***     ',
+  '     *   *      *   *    ',
+  '                         ',
+  '                         ',
+  '                         ',
+  '####      ####      #####',
+  '####      ####      #####',
+];
+
+const MOON_CLOUDS = [
+  '             * * *        ',
+  '                          ',
+  '            =======       ',
+  '                          ',
+  '     ====                 ',
+  '                          ',
+  '                 s     f  ',
+  '##########################',
+  '##########################',
+];
+
 const GOAL = [
   '                 ',
   '         F       ',
@@ -240,52 +314,64 @@ const GOAL = [
   '#################',
 ];
 
+const DEN = [
+  '          P       P          ',
+  '                             ',
+  '   ====                 ==== ',
+  '                             ',
+  '                             ',
+  '#############################',
+  '#############################',
+];
+
+/** Each level is a little harder than the one before. A test checks it. */
 export const LEVELS: LevelDef[] = [
   {
-    theme: 'meadow',
+    name: 'La pradera', theme: 'meadow', speed: 1, mercy: 2.5,
     pieces: [
-      START, STARS, BLOCKS, HILL, PRESENT, SLIMES, PIT, HEART_BLOCK, BOUNCE, FROG,
-      CLOUD_STAIRS, REST, CLOUD_PIT, HILL_SLIME, STARS, GOAL,
+      START, STARS, BLOCKS, HILL, POWER_BOX, PIT, HEART_BLOCK, BOUNCE, FROG, REST, HILL_SLIME, STARS,
+      GOAL,
     ],
   },
   {
-    theme: 'beach',
+    name: 'La playa', theme: 'beach', speed: 1.1, mercy: 2.4,
     pieces: [
-      START, BLOCKS, PIT, BEE, TOWERS, HEART_BLOCK, CLOUD_PIT, SLIMES, HILL,
-      PRESENT, FROG, BOUNCE, ISLANDS, REST, CLOUD_STAIRS, BEE, STARS, GOAL,
+      START, BLOCKS, PIT, BEE, POWER_BOX, TOWERS, HEART_BLOCK, CLOUD_PIT, SLIMES, BOUNCE, FROG, ISLANDS,
+      HILL_SLIME, STARS, GOAL,
     ],
   },
   {
-    theme: 'snow',
+    name: 'La nieve', theme: 'snow', speed: 1.2, mercy: 2.3,
     pieces: [
-      START, SLIMES, ISLANDS, HEART_BLOCK, BEE, HILL_SLIME, CLOUD_PIT, BLOCKS,
-      PRESENT, REST, BOUNCE, TOWERS, FROG, PIT, CLOUD_STAIRS, HEART_BLOCK, SLIMES, CLOUD_PIT,
-      HILL, STARS, GOAL,
+      START, SLIMES, ISLANDS, POWER_BOX, BEE, HILL_SLIME, BOUNCE_PIT, HEART_BLOCK, TOWERS, FROG,
+      STEPPING_CLOUDS, CLOUD_STAIRS, SLIMES, BOUNCE, REST, CLOUD_PIT, BEE, STARS, GOAL,
     ],
   },
   {
-    theme: 'candy',
+    name: 'El país de los dulces', theme: 'candy', speed: 1.3, mercy: 2.2,
     pieces: [
-      START, PRESENT, BOUNCE, WALL_OF_BLOCKS, CLOUD_ROAD, PIT, SLIMES, PYRAMID, BOUNCE_PIT,
-      HEART_BLOCK, BEE, STEPPING_CLOUDS, REST, PRESENT, FROG, BOUNCE, HILL, STARS, GOAL,
+      START, HEDGEHOG, POWER_BOX, WALL_OF_BLOCKS, CLOUD_ROAD, GUARDED_PIT, REST, SLIMES, PYRAMID,
+      BOUNCE_PIT, HEART_BLOCK, FROG, STEPPING_CLOUDS, SLIMES, POWER_BOX, HEDGEHOG, REST, BEE, STARS,
+      GOAL,
     ],
   },
   {
-    theme: 'forest',
+    name: 'La Luna', theme: 'moon', speed: 1.4, mercy: 2.1, gravity: 0.38,
     pieces: [
-      START, BEES, HILL_SLIME, PRESENT, STEPPING_CLOUDS, FROG, CLOUD_ROAD, HEART_BLOCK, ISLANDS,
-      TOWERS, PYRAMID, BOUNCE_PIT, REST, SLIMES, WALL_OF_BLOCKS, CLOUD_PIT, PRESENT, BEE, STARS, GOAL,
-    ],
-  },
-  {
-    theme: 'moon',
-    gravity: 0.55,
-    pieces: [
-      START, STARS, WIDE_PITS, PRESENT, HILL_SLIME, BOUNCE, SLIMES, WALL_OF_BLOCKS, BEES,
-      WIDE_PITS, PYRAMID, REST, CLOUD_ROAD, FROG, HEART_BLOCK, CLOUD_PIT, TOWERS, PRESENT, WIDE_PITS,
+      START, STARS, MOON_PITS, POWER_BOX, SLIMES, HEDGEHOG, MOON_CLOUDS, HEART_BLOCK, MOON_PITS, BEES,
+      PYRAMID, REST, HEDGEHOG_HILL, WIDE_PITS, POWER_BOX, PATROL, HEART_BLOCK, MOON_PITS, HEDGEHOG,
       STARS, GOAL,
     ],
   },
+  {
+    name: 'El bosque de noche', theme: 'forest', speed: 1.5, mercy: 2,
+    pieces: [
+      START, PATROL, GUARDED_PIT, POWER_BOX, HEDGEHOG, REST, CLOUD_CROSSING, BEES, HEART_BLOCK,
+      HEDGEHOG_HILL, WIDE_PITS, PATROL, PYRAMID, REST, CLOUD_CROSSING, SLIMES, POWER_BOX, HEDGEHOG,
+      TOWERS, HEART_BLOCK, GUARDED_PIT, PATROL, STEPPING_CLOUDS, REST, STARS, GOAL,
+    ],
+  },
+  { name: '¡Acaba con el tío!', theme: 'den', speed: 1.4, mercy: 2, boss: true, pieces: [DEN] },
 ];
 
 /** Joins the pieces into one grid, indexed as grid[row][column]. */

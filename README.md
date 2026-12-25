@@ -27,15 +27,24 @@ any button to choose. Holding **Start** for a second and a half during a game go
 If an unofficial controller has its buttons mixed up, open **Mandos** in the menu and choose
 **Enseñar botones**. The game asks for left, right and jump, and remembers them for that model.
 
-- Each girl has 7 hearts. Touching a baddie breaks one, and jumping on it squashes it.
+- There are seven levels, each a bit harder than the one before. Every game starts at the first.
+- Each girl has 7 hearts for the whole game, not for each level. Touching a baddie breaks one, and jumping
+  on it squashes it. Hedgehogs can't be jumped on.
 - Falling in the water costs nothing: a bubble carries her back.
-- Losing every heart does not end the game. She floats back with all 7.
-- Presents hold a surprise for both girls: rainbow power, giant size or a rain of stars.
-- Mushrooms throw them up high, and on the Moon everybody jumps higher.
-- From December to 6 January the girls wear Christmas hats.
+- A girl without hearts floats beside her friend until one of them gets a heart, or until the next level.
+  When nobody has hearts left, the game goes back to the menu and starts again from level 1.
+- The boxes with a lightning bolt give both girls a power: rainbow or giant (baddies pop when touched),
+  fireballs, wings (press jump in the air) or a shield that takes one hit.
+- Mushrooms throw them up high. On the Moon they wear space suits, jump higher and float down.
+- In the last level they face their uncle, who throws flip-flops. Eight bumps on the head and he gives up.
 - A girl who is left behind is carried to her friend.
 
 Each girl has a cat that follows her everywhere: a brown one and an orange one. Nothing can hurt them.
+
+### Admin mode
+
+**Administrador**, in the corner of the menu, asks for a password and then shows a level selector.
+It only keeps the children out: the page is public, so it protects nothing. `src/admin.ts` holds a hash.
 
 ### On the television
 
@@ -62,6 +71,8 @@ npm run build   # create dist/
 | --- | --- |
 | Hair, dresses, sizes | `src/girls.ts` |
 | Cats | `src/cats.ts` |
+| The uncle | `src/uncle.ts` for his looks, `src/boss.ts` for what he does |
+| Powers | `src/powers.ts` for the pictures, `src/world.ts` for what they do |
 | Levels | `src/levels.ts`, drawn with letters |
 | Speed, jump, hearts, difficulty | the constants at the top of `src/world.ts` |
 | Keys | `src/input.ts` |

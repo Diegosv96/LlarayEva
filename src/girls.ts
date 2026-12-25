@@ -32,8 +32,8 @@ export interface Pose {
   inAir?: boolean;
   happy?: boolean;
   hurt?: boolean;
-  /** Wears a Father Christmas hat instead of the bow. */
-  festive?: boolean;
+  /** Wears a space suit. */
+  astronaut?: boolean;
   time?: number;
 }
 
@@ -75,9 +75,23 @@ export function drawGirl(ctx: CanvasRenderingContext2D, id: GirlId, pose: Pose =
     else limb(x, -36, x + s * 10 + (x < 0 ? -3 : 3), -23, 6, color);
   };
 
-  leg(-5, -swing, SKIN_SHADE);
-  leg(5, swing, SKIN);
+  const suit = pose.astronaut;
+  leg(-5, -swing, suit ? '#c9cfdf' : SKIN_SHADE);
+  leg(5, swing, suit ? '#eef1f8' : SKIN);
   ctx.translate(0, -bob);
+
+  if (suit) {
+    // Backpack, and the back of the helmet. The hair is cut off by the glass.
+    ctx.fillStyle = '#aab3c8';
+    ctx.beginPath();
+    ctx.roundRect(-23, -44, 14, 27, 5);
+    ctx.fill();
+    oval(0, -67, 32, 31, '#dff3ff');
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, -67, 30, 29, 0, 0, Math.PI * 2);
+    ctx.clip();
+  }
 
   // Hair behind the head.
   const sway = swing * 2 + (pose.inAir ? -4 : 0);
@@ -94,10 +108,12 @@ export function drawGirl(ctx: CanvasRenderingContext2D, id: GirlId, pose: Pose =
     oval(21, -55, 6.5, 12, look.hairShade, -0.3);
   }
 
-  arm(-10, swing, SKIN_SHADE);
+  if (suit) ctx.restore();
+
+  arm(-10, swing, suit ? '#c9cfdf' : SKIN_SHADE);
 
   // Dress.
-  ctx.fillStyle = look.dress;
+  ctx.fillStyle = suit ? '#f4f6fb' : look.dress;
   ctx.beginPath();
   ctx.moveTo(-9, -43);
   ctx.lineTo(9, -43);
@@ -105,13 +121,27 @@ export function drawGirl(ctx: CanvasRenderingContext2D, id: GirlId, pose: Pose =
   ctx.quadraticCurveTo(0, -9, -18, -16);
   ctx.quadraticCurveTo(-12, -28, -9, -43);
   ctx.fill();
-  ctx.strokeStyle = look.dressShade;
+  ctx.strokeStyle = suit ? look.dress : look.dressShade;
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(-16.5, -18.5);
   ctx.quadraticCurveTo(0, -12, 16.5, -18.5);
   ctx.stroke();
-  for (const [x, y] of [[-7, -25], [1, -31], [8, -24]]) oval(x, y, 2, 2, '#ffffffcc');
+  if (suit) {
+    ctx.fillStyle = look.dress;
+    ctx.beginPath();
+    ctx.roundRect(-6, -36, 13, 9, 3);
+    ctx.fill();
+    oval(-2, -31.5, 1.8, 1.8, '#ffd93b');
+    oval(3, -31.5, 1.8, 1.8, '#ffffff');
+  } else for (const [x, y] of [[-7, -25], [1, -31], [8, -24]]) oval(x, y, 2, 2, '#ffffffcc');
+
+  if (suit) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, -67, 30, 29, 0, 0, Math.PI * 2);
+    ctx.clip();
+  }
 
   // Head.
   oval(0, -65, 22, 21, SKIN);
@@ -139,27 +169,10 @@ export function drawGirl(ctx: CanvasRenderingContext2D, id: GirlId, pose: Pose =
     oval(x + 5 * s, y, 5.5 * s, 4 * s, look.bow, -0.5);
     oval(x, y, 2.6 * s, 2.6 * s, '#ffffff');
   };
-  if (id === 'dark') {
-    if (!pose.festive) bow(-8, -87, 1.15);
-  } else {
+  if (id === 'dark') bow(-8, -87, 1.15);
+  else {
     bow(-22, -69, 0.85);
     bow(20, -68, 0.6);
-  }
-
-  if (pose.festive) {
-    ctx.fillStyle = '#e02f3c';
-    ctx.beginPath();
-    ctx.moveTo(-19, -83);
-    ctx.quadraticCurveTo(-14, -112, -30 - sway, -106);
-    ctx.quadraticCurveTo(4, -122, 15, -85);
-    ctx.fill();
-    oval(-30 - sway, -104, 6, 6, '#ffffff');
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.moveTo(-18, -82);
-    ctx.quadraticCurveTo(-2, -91, 15, -83);
-    ctx.stroke();
   }
 
   // Face.
@@ -196,6 +209,20 @@ export function drawGirl(ctx: CanvasRenderingContext2D, id: GirlId, pose: Pose =
   else ctx.arc(10, -57, 4, 0.15 * Math.PI, 0.85 * Math.PI);
   ctx.stroke();
 
-  arm(10, -swing, SKIN);
+  if (suit) {
+    ctx.restore();
+    oval(0, -67, 31, 30, '#bfe9ff33');
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, -67, 31, 30, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.ellipse(0, -67, 24, 23, 0, Math.PI * 1.55, Math.PI * 1.8);
+    ctx.stroke();
+    limb(-11, -41, 11, -41, 6, look.dress);
+  }
+  arm(10, -swing, suit ? '#eef1f8' : SKIN);
   ctx.restore();
 }

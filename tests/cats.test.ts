@@ -31,13 +31,14 @@ describe('the cats', () => {
     expect(cat.y).toBe(p.y);
   });
 
-  it.each(LEVELS.map((l, i) => [i + 1, l] as const))('stay close for all of level %i, bubbles included', (_n, level) => {
+  it.each(LEVELS.filter((l) => !l.boss).map((l, i) => [i + 1, l] as const))('stay close for all of level %i, bubbles included', (_n, level) => {
     const w = new World(level, ['dark', 'blonde']);
     let farthest = 0;
     let resting = 0;
     for (let i = 0; i < 60 * 150 && !w.won; i++) {
       // Run in bursts with a pause between them, and jump often: plenty of splashes and landings.
       const go = i % 200 < 150;
+      for (const p of w.players) p.hearts = 7;
       w.update(DT, w.players.map((_, n) => ({ left: false, right: go, jump: (i + n * 23) % 70 < 5 })), 1000);
       w.cats.forEach((cat, n) => {
         const p = w.players[n];
