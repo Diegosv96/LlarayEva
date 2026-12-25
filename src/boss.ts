@@ -12,8 +12,11 @@ const RAGE_TIME = 1.5;
 const AIM_TIME = 0.5;
 const FALL = 1500;
 const WALK = [50, 65, 90];
-/** Where he walks to, one after another, as parts of the room's width. */
-const SPOTS = [0.6, 0.9, 0.4, 0.82, 0.15, 0.7];
+/**
+ * Where he walks to, one after another, as parts of the room's width.
+ * Never under a shelf, where nobody could land on him.
+ */
+const SPOTS = [0.5, 0.76, 0.36, 0.7, 0.3, 0.6];
 const PERSONAL_SPACE = 150; // he stops walking when a girl is this close in front
 /** Seconds between throws in each phase. The last one is when he is angry. */
 const REST = [2, 1.6, 0.6];
@@ -60,7 +63,7 @@ export class Boss {
     private readonly width: number,
     private readonly emit: (kind: BossEvent, x: number, y: number) => void,
   ) {
-    this.x = width - 95;
+    this.x = width * 0.74;
   }
 
   /** 1 to 3. In the last one he is angry. */

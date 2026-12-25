@@ -315,9 +315,9 @@ const GOAL = [
 ];
 
 // The room ends at DEN_COLS. The rest is only seen on very wide screens.
-export const DEN_COLS = 22;
+export const DEN_COLS = 29;
 const DEN = [
-  '        ====                            ',
+  '   ====                 ====            ',
   '                                        ',
   '                                        ',
   '########################################',

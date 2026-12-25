@@ -14,6 +14,7 @@ import { World, WORLD_H, TILE, type GirlId } from './world';
 
 const STEP = 1 / 60;
 const PARTY_TIME = 3; // seconds of celebration before the next level
+const BUTTON_TIME = 4.5; // seconds of the last scene before the button to play again
 const LOST_TIME = 2.6; // seconds before starting the level again
 /** Seconds of each part of the change of level: the circle closes, the card, the circle opens. */
 const CLOSE_TIME = 0.7;
@@ -53,7 +54,9 @@ let partyTime = 0;
 /** Stars they had when the level began. */
 let starsBefore = 0;
 /** The change of level going on. `t` runs through its three parts, and `next` loads the level. */
-let change: { t: number; next: (() => void) | null } | null = null;
+let change: { t: number; next: (() => void) | null; noCard?: boolean } | null = null;
+/** Seconds of the last scene, or null while it isn't on. */
+let ending: number | null = null;
 let view: View = { w: 1000, h: WORLD_H, floor: 0 };
 let scale = 1;
 let touch = matchMedia('(pointer: coarse)').matches;
@@ -81,8 +84,10 @@ function loadLevel(index: number, stars = 0, hearts: Hearts = {}): void {
   world = new World(LEVELS[index], girls, { hearts });
   world.stars = starsBefore = stars;
   partyTime = 0;
+  ending = null;
   renderer.clear();
   banner.hidden = true;
+  banner.classList.remove('ending');
 }
 
 function setPlaying(value: boolean): void {
@@ -141,16 +146,39 @@ function celebrate(dt: number): void {
   const last = level === LEVELS.length - 1;
   if (partyTime === 0) {
     const beaten = girls.length > 1 ? '¡Habéis ganado al tío!' : '¡Has ganado al tío!';
-    showBanner(last ? beaten : '¡Muy bien!', last);
+    showBanner(last ? beaten : '¡Muy bien!', false);
   }
   partyTime += dt;
   if (Math.random() < 0.35) renderer.confetti(world.cameraX, 0, view.w);
-  if (last || partyTime < PARTY_TIME) return;
+  if (partyTime < PARTY_TIME) return;
+  if (last) {
+    change = { t: 0, noCard: true, next: startEnding };
+    banner.hidden = true;
+    return;
+  }
   // The hearts they have left go with them.
   const hearts: Hearts = Object.fromEntries(world.players.map((p) => [p.id, p.hearts]));
   const { stars } = world;
   banner.hidden = true;
   change = { t: 0, next: () => loadLevel(level + 1, stars, hearts) };
+}
+
+function startEnding(): void {
+  ending = 0;
+  renderer.clear();
+  sound.play('win');
+}
+
+/** The girls and their uncle celebrate until somebody wants to play again. */
+function updateEnding(dt: number): void {
+  if (ending === null) return;
+  const before = ending;
+  ending += dt;
+  if (before < BUTTON_TIME && ending >= BUTTON_TIME) {
+    banner.classList.add('ending');
+    showBanner('', true);
+  }
+  if (ending > 2.5) sound.music();
 }
 
 /** Nobody has hearts left: the same level again, with all the hearts. */
@@ -168,6 +196,7 @@ function updateChange(dt: number): void {
   if (change.t >= CLOSE_TIME && change.next) {
     change.next();
     change.next = null;
+    if (change.noCard) change.t = CLOSE_TIME + CARD_TIME;
   }
   if (change.t > CLOSE_TIME + CARD_TIME + OPEN_TIME) change = null;
 }
@@ -175,9 +204,9 @@ function updateChange(dt: number): void {
 function drawChange(): void {
   if (!change) return;
   const card = change.t - CLOSE_TIME;
-  if (card < 0) renderer.iris(world, view, 1 - change.t / CLOSE_TIME);
+  if (card < 0) renderer.iris(world, view, 1 - change.t / CLOSE_TIME, change.noCard);
   else if (card < CARD_TIME) renderer.card(world, view, level + 1, LEVELS.length, card);
-  else renderer.iris(world, view, (card - CARD_TIME) / OPEN_TIME);
+  else renderer.iris(world, view, (card - CARD_TIME) / OPEN_TIME, change.noCard);
 }
 
 const NO_KEYS = { left: false, right: false, jump: false };
@@ -185,6 +214,10 @@ const NO_KEYS = { left: false, right: false, jump: false };
 function update(dt: number): void {
   if (change) {
     updateChange(dt);
+    return;
+  }
+  if (ending !== null) {
+    updateEnding(dt);
     return;
   }
   world.update(dt, playing ? input.read() : girls.map(() => NO_KEYS), view.w);
@@ -211,7 +244,8 @@ function frame(now: number): void {
     update(STEP);
     pending -= STEP;
   }
-  renderer.draw(world, view, elapsed, playing);
+  if (ending === null) renderer.draw(world, view, elapsed, playing);
+  else renderer.ending(view, ending, elapsed, girls.length > 1 ? '¡Sois las mejores!' : '¡Eres la mejor!');
   drawChange();
   requestAnimationFrame(frame);
 }
@@ -234,9 +268,8 @@ function currentScreen(): Screen | null {
       first: el('play'),
     };
   }
-  // A moment's wait, so that nobody skips the final party by still jumping.
   const again = el('again');
-  return !change && world.won && !again.hidden && partyTime > 2 ? { rows: [[again]], first: again } : null;
+  return !change && !banner.hidden && !again.hidden ? { rows: [[again]], first: again } : null;
 }
 const nav = new MenuNav(gamepads, currentScreen, showMenu);
 

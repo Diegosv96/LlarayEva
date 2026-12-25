@@ -8,7 +8,8 @@ const LOOK = {
 const INK = '#2b1d1a';
 
 export interface UnclePose {
-  state: BossState;
+  /** `cheering` is only for the last scene: both hands up, for a girl to stand on each. */
+  state: BossState | 'cheering';
   /** Seconds in that state. */
   t: number;
   time: number;
@@ -42,6 +43,7 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
   const { state, t, time } = pose;
   const hurt = state === 'hit';
   const beaten = state === 'beaten';
+  const cheering = state === 'cheering';
   const crouch = state === 'rising' ? Math.min(1, t * 4) : hurt ? Math.max(0, 1 - t * 2.5) : 0;
 
   const oval = (x: number, y: number, rx: number, ry: number, color: string, turn = 0) => {
@@ -100,7 +102,10 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
   // The arm behind.
   const cheer = beaten ? Math.sin(time * 6) * 7 : 0;
   if (beaten) limb(LOOK.hoodieShade, 14, -20, -74, -34, -96 + cheer);
-  else if (hurt) limb(LOOK.hoodieShade, 14, -20, -74, -36, -62);
+  else if (cheering) {
+    limb(LOOK.hoodieShade, 14, -19, -76, -46, -98);
+    oval(-49, -102, 9, 6, LOOK.skinShade);
+  } else if (hurt) limb(LOOK.hoodieShade, 14, -20, -74, -36, -62);
   else limb(LOOK.hoodieShade, 14, -20, -74, -28, -48);
 
   // Hoodie.
@@ -177,7 +182,7 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
   if (hurt || (beaten && t < 1)) {
     for (const [x, d] of [[3, 1], [17, -1]]) limb(INK, 3, x - 4 * d, -110, x + 3 * d, -106, x - 4 * d, -102);
     oval(11, -92, 5, 5, INK);
-  } else if (beaten) {
+  } else if (beaten || cheering) {
     for (const x of [3, 17]) {
       ctx.strokeStyle = INK;
       ctx.lineWidth = 3;
@@ -232,6 +237,9 @@ export function drawUncle(ctx: CanvasRenderingContext2D, pose: UnclePose): void 
     ctx.fill();
     limb(LOOK.hoodie, 14, 20, -75, 36, -90 - cheer);
     oval(39, -94 - cheer, 7, 7, LOOK.skin);
+  } else if (cheering) {
+    limb(LOOK.hoodie, 14, 19, -76, 46, -98);
+    oval(49, -102, 9, 6, LOOK.skin);
   } else if (hurt) {
     limb(LOOK.hoodie, 14, 20, -75, 38, -62);
     oval(41, -59, 7, 7, LOOK.skin);

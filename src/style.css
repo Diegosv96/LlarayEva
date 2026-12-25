@@ -488,6 +488,23 @@ dialog button:disabled {
   animation: arrive 0.5s cubic-bezier(0.3, 1.7, 0.5, 1);
 }
 
+#banner.ending {
+  top: auto;
+  bottom: 2%;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 8px 26px;
+}
+
+#banner.ending #banner-text {
+  display: none;
+}
+
+#banner.ending #again {
+  margin: 0;
+}
+
 #banner p {
   margin: 0;
   font-size: clamp(28px, 5.5vw, 56px);
