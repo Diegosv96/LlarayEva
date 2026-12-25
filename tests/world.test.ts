@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOSS_HEALTH } from '../src/boss';
-import { buildGrid, LEVELS, ROWS, starsUpTo, type LevelDef } from '../src/levels';
+import { buildGrid, LEVELS, ROWS, starKeys, type LevelDef } from '../src/levels';
 import { MAX_HEARTS, POWER_TIME, TILE, World, type Controls, type Player, type Power } from '../src/world';
 
 const DT = 1 / 60;
@@ -413,9 +413,17 @@ describe('all the stars', () => {
     expect(missed).toEqual([]);
   });
 
-  it('counts them', () => {
-    expect(starsUpTo(6)).toBeGreaterThan(starsUpTo(0));
-    expect(starsUpTo(6)).toBe(starsUpTo(5));
+  it('does not give twice the ones they already had', () => {
+    const level = WALKS[1];
+    const keys = starKeys(level);
+    const collected = new Set(keys.slice(0, 5));
+    const w = calm(new World(level, ['dark'], { collected }));
+    expect([w.stars, w.starGoal]).toEqual([5, keys.length]);
+    play(w, 120, (p) => simpleRunner(w, p));
+    expect(w.won).toBe(true);
+    expect(collected.size).toBe(w.stars);
+    expect(w.stars).toBeGreaterThan(5);
+    expect(w.stars).toBeLessThanOrEqual(keys.length);
   });
 });
 

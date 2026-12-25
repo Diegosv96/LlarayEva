@@ -7,8 +7,9 @@ import { browserPads, Gamepads, SEATS } from './gamepads';
 import { Fullscreen, ScreenAwake } from './screen';
 import { drawGirl } from './girls';
 import { Input } from './input';
-import { LEVELS, starsUpTo } from './levels';
+import { LEVELS, starKeys } from './levels';
 import { MenuNav, type Screen } from './menu-nav';
+import { ALL_STARS, Progress } from './progress';
 import { Renderer, type View } from './render';
 import { World, WORLD_H, TILE, type GirlId } from './world';
 
@@ -47,19 +48,27 @@ const input = new Input(pad, gamepads);
 const sound = new Sound();
 const renderer = new Renderer(ctx);
 
+function browserStore(): Storage | null {
+  try {
+    return localStorage;
+  } catch {
+    return null; // blocked by the browser
+  }
+}
+
+/** The girls' own game, and the one being played: the admin's is thrown away. */
+const saved = new Progress(browserStore());
+let progress = saved;
+
 let girls: GirlId[] = ['dark', 'blonde'];
 let level = 0;
 let world = new World(LEVELS[0], girls);
 let playing = false;
 let partyTime = 0;
-/** The level where this game began: the first, unless the admin chose another. */
-let firstLevel = 0;
 /** The secret ending: with every star in the game, their grandmother helps with the uncle. */
 let granny = false;
 /** Times they have lost in this level. */
 let losses = 0;
-/** Stars they had when the level began. */
-let starsBefore = 0;
 /** The change of level going on. `t` runs through its three parts, and `next` loads the level. */
 let change: { t: number; next: (() => void) | null; noCard?: boolean } | null = null;
 /** Seconds of the last scene, or null while it isn't on. */
@@ -86,17 +95,20 @@ function resize(): void {
 
 type Hearts = Partial<Record<GirlId, number>>;
 
-function loadLevel(index: number, stars = 0, hearts: Hearts = {}, helped: number[] = []): void {
+function loadLevel(index: number, hearts: Hearts = {}, helped: number[] = []): void {
   level = index;
   const invited = admin.on && el<HTMLInputElement>('with-granny').checked;
-  granny = LEVELS[index].boss === true && (stars === starsUpTo(index) || invited);
+  granny = LEVELS[index].boss === true && (progress.complete || invited);
   world = new World(LEVELS[index], girls, {
-    hearts, helped, powerBox: losses >= LOSSES_FOR_HELP,
+    hearts, helped, collected: progress.starsIn(index), powerBox: losses >= LOSSES_FOR_HELP,
     // The whole speech the first time, and a short one when they try again.
     granny: granny ? (losses === 0 ? 8 : 3.5) : undefined,
   });
-  world.starGoal = starsUpTo(index) - starsUpTo(firstLevel - 1);
-  world.stars = starsBefore = stars;
+  if (world.boss) {
+    // There are none here, so the counter shows those of the whole game.
+    world.stars = progress.total;
+    world.starGoal = ALL_STARS;
+  }
   partyTime = 0;
   ending = null;
   renderer.clear();
@@ -136,10 +148,9 @@ function startGame(): void {
   sound.unlock();
   girls = whoPlays();
   losses = 0;
-  // Everybody starts at the first level. Only the admin can choose another.
+  progress = admin.on ? new Progress(null) : saved;
   const picked = levels.querySelector<HTMLInputElement>('[name="level"]:checked');
-  firstLevel = admin.on ? Number(picked?.value ?? 0) : 0;
-  loadLevel(firstLevel);
+  loadLevel(Number(picked?.value ?? 0));
   change = { t: CLOSE_TIME, next: null };
   setPlaying(true);
 }
@@ -147,14 +158,17 @@ function startGame(): void {
 function showMenu(): void {
   girls = ['dark', 'blonde'];
   change = null;
-  firstLevel = 0;
+  // Next time, on from where they are.
+  if (playing) pickLevel(Math.min(level, saved.furthest));
+  progress = new Progress(null); // the map behind the menu, with all its stars
   loadLevel(0);
+  showLevels();
   setPlaying(false);
 }
 
 function showBanner(text: string, button: boolean): void {
   el('banner-text').textContent = text;
-  el('banner-stars').textContent = world.starGoal > 0 ? `${world.stars} de ${world.starGoal}` : '0';
+  el('banner-stars').textContent = `${world.stars} de ${world.starGoal}`;
   el('again').hidden = !button;
   banner.hidden = false;
 }
@@ -163,8 +177,9 @@ function celebrate(dt: number): void {
   const last = level === LEVELS.length - 1;
   if (partyTime === 0) {
     const beaten = girls.length > 1 ? '¡Habéis ganado al tío!' : '¡Has ganado al tío!';
-    const all = world.starGoal > 0 && world.stars === world.starGoal;
-    showBanner(last ? beaten : all ? '¡Todas las estrellas!' : '¡Muy bien!', false);
+    const all = world.stars === world.starGoal ? '¡Todas las estrellas!' : '¡Muy bien!';
+    showBanner(last ? beaten : progress.complete ? '¡Final secreto desbloqueado!' : all, false);
+    progress.pass(level);
   }
   partyTime += dt;
   if (Math.random() < 0.35) renderer.confetti(world.cameraX, 0, view.w);
@@ -176,10 +191,9 @@ function celebrate(dt: number): void {
   }
   // The hearts they have left go with them.
   const hearts: Hearts = Object.fromEntries(world.players.map((p) => [p.id, p.hearts]));
-  const { stars } = world;
   losses = 0;
   banner.hidden = true;
-  change = { t: 0, next: () => loadLevel(level + 1, stars, hearts) };
+  change = { t: 0, next: () => loadLevel(level + 1, hearts) };
 }
 
 function startEnding(): void {
@@ -210,7 +224,7 @@ function mourn(dt: number): void {
   if (partyTime < LOST_TIME) return;
   banner.hidden = true;
   const { helped } = world;
-  change = { t: 0, next: () => loadLevel(level, starsBefore, {}, helped) };
+  change = { t: 0, next: () => loadLevel(level, {}, helped) };
 }
 
 function updateChange(dt: number): void {
@@ -246,6 +260,7 @@ function update(dt: number): void {
   world.update(dt, playing ? input.read() : girls.map(() => NO_KEYS), view.w);
   renderer.react(world.events);
   if (playing) for (const e of world.events) sound.play(e.kind);
+  if (playing && world.events.some((e) => e.kind === 'star')) progress.save();
   world.events = [];
   if (world.won) celebrate(dt);
   else if (world.lost) mourn(dt);
@@ -299,7 +314,7 @@ function currentScreen(): Screen | null {
   if (!playing) {
     return {
       rows: [
-        all(document.body, '.corner button'), [el('play')], all(levels, 'label'), [el('controllers')],
+        all(document.body, '.corner button'), [el('play')], all(levels, 'label:not(.locked)'), [el('controllers')],
       ],
       first: el('play'),
     };
@@ -330,15 +345,58 @@ function listLevels(): void {
   LEVELS.forEach((def, i) => {
     const label = document.createElement('label');
     label.title = def.name;
-    label.innerHTML = `<input type="radio" name="level" value="${i}" ${i === 0 ? 'checked' : ''} /><span>${i + 1}</span>`;
+    label.className = 'level';
+    label.innerHTML = `<input type="radio" name="level" value="${i}" /><span>${i + 1}</span><small></small>`;
     levels.append(label);
   });
+  pickLevel(saved.furthest);
+}
+
+function pickLevel(index: number): void {
+  levels.querySelector<HTMLInputElement>(`[value="${index}"]`)!.checked = true;
+}
+
+/** Which levels can be chosen: those they have reached, or all of them for the admin. */
+function showLevels(): void {
+  const furthest = admin.on ? LEVELS.length - 1 : saved.furthest;
+  levels.hidden = furthest === 0;
+  levels.querySelectorAll<HTMLElement>('.level').forEach((label, i) => {
+    const locked = i > furthest;
+    const goal = starKeys(LEVELS[i]).length;
+    const got = saved.starsIn(i).size;
+    label.classList.toggle('locked', locked);
+    label.classList.toggle('full', goal > 0 && got === goal);
+    label.querySelector('input')!.disabled = locked;
+    label.querySelector('small')!.textContent = locked || goal === 0 ? '' : `★ ${got}/${goal}`;
+  });
+  el('secret-count').textContent = saved.total > 0 ? ` ${saved.total}/${ALL_STARS}` : '';
+  el('secret-text').textContent = saved.complete
+    ? '¡Final secreto desbloqueado! Está en el nivel 7'
+    : '¡Consigue todas las estrellas para desbloquear un final secreto!';
 }
 
 function showAdmin(): void {
-  levels.hidden = !admin.on;
-  el('admin').textContent = admin.on ? 'Salir de administrador' : 'Administrador';
+  const { on } = admin;
+  el('admin').textContent = on ? 'Salir de administrador' : 'Administrador';
+  for (const id of ['granny-choice', 'forget']) el(id).hidden = !on;
+  el('secret-hint').hidden = on; // its place is for the button to delete
+  forgetButton.textContent = FORGET;
+  if (!on) pickLevel(saved.furthest);
+  showLevels();
 }
+
+const FORGET = 'Borrar progreso';
+const forgetButton = el('forget');
+/** Asks once more before deleting everything the girls have. */
+forgetButton.addEventListener('click', () => {
+  if (forgetButton.textContent === FORGET) {
+    forgetButton.textContent = '¿Seguro? Pulsa otra vez';
+    return;
+  }
+  saved.clear();
+  forgetButton.textContent = 'Borrado';
+  showLevels();
+});
 
 function paintPortraits(): void {
   for (const c of document.querySelectorAll<HTMLCanvasElement>('canvas[data-girls]')) {

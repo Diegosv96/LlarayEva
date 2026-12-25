@@ -957,7 +957,8 @@ export class Renderer {
     for (const item of world.pickups) {
       if (item.taken || item.x < cam - 30 || item.x > cam + view.w + 30) continue;
       const y = item.y + Math.sin(world.time * 3 + item.x / 50) * 4;
-      if (item.kind === 'star') drawStar(this.ctx, item.x, y, 16, '#ffd93b', '#f0a400');
+      if (item.had) drawStar(this.ctx, item.x, y, 13, '#ffffff55');
+      else if (item.kind === 'star') drawStar(this.ctx, item.x, y, 16, '#ffd93b', '#f0a400');
       else {
         drawHeart(this.ctx, item.x, y, 20, '#ffffff');
         drawHeart(this.ctx, item.x, y, 16, '#ff3f6c');
