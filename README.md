@@ -40,6 +40,8 @@ If an unofficial controller has its buttons mixed up, open **Mandos** in the men
   jump on his head. Each time he gets up he sends them flying back, and near the end he gets angry and
   throws faster. Six bumps and he gives up,
   and the three of them celebrate. There are no power boxes there.
+- After five falls in a row into the same water, a mushroom grows beside it and takes them across.
+- After losing five times in a level, a power box waits for them at the beginning of it.
 - A girl who is left behind is carried to her friend.
 
 Each girl has a cat that follows her everywhere but into the uncle's room: a brown one and an orange one. Nothing can hurt them.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOSS_HEALTH } from '../src/boss';
-import { buildGrid, LEVELS } from '../src/levels';
+import { buildGrid, LEVELS, ROWS, type LevelDef } from '../src/levels';
 import { MAX_HEARTS, POWER_TIME, TILE, World, type Controls, type Player, type Power } from '../src/world';
 
 const DT = 1 / 60;
@@ -306,5 +306,76 @@ describe('the uncle', () => {
       return count;
     };
     expect(throws(2)).toBeGreaterThan(throws(BOSS_HEALTH) * 2);
+  });
+});
+
+describe('help when they get stuck', () => {
+  const water = (level: LevelDef) => {
+    const bottom = new World(level, ['dark']).grid[ROWS - 1];
+    return bottom.flatMap((cell, col) => (cell !== '#' && bottom[col - 1] === '#' ? [col] : []));
+  };
+  /** Drops her into the water, and waits for the bubble to bring her back. */
+  const fall = (w: World, col: number) => {
+    const p = w.players[0];
+    // From just before the water, as when she walks into it.
+    Object.assign(p, { x: (col + 0.5) * TILE, y: 12 * TILE + 15, vy: 300, bubble: null, grounded: false });
+    p.safeX = (col - 2) * TILE;
+    w.update(DT, [idle()], VIEW);
+    expect(p.bubble).not.toBeNull();
+    play(w, 1.6, () => idle());
+  };
+
+  it.each(WALKS.map((l, i) => [i + 1, l] as const))('level %i: after five falls a mushroom takes her across any water', (_n, level) => {
+    const starts = water(level);
+    expect(starts.length).toBeGreaterThan(0);
+    for (const start of starts) {
+      const w = calm(new World(level, ['dark']));
+      const p = w.players[0];
+      for (let i = 0; i < 4; i++) fall(w, start);
+      expect(w.helped).toEqual([]);
+      fall(w, start);
+      expect(w.helped).toEqual([start]);
+      // Now she only has to walk.
+      const m = w.mushrooms.find((q) => q.over === start)!;
+      Object.assign(p, { x: m.x - 34, y: m.y, vx: 0, vy: 0, bubble: null, grounded: true });
+      let splashed = false;
+      for (let t = 0; t < 6 && !(p.x > m.x + 60 && p.grounded); t += DT) {
+        w.events = [];
+        w.update(DT, [{ ...idle(), right: !p.bubble }], VIEW);
+        splashed ||= w.events.some((e) => e.kind === 'splash');
+      }
+      expect(splashed).toBe(false);
+      expect(w.grid[ROWS - 1][Math.floor(p.x / TILE)]).toBe('#');
+      expect(p.x).toBeGreaterThan(start * TILE);
+    }
+  });
+
+  it('starts counting again when she gets across', () => {
+    const level = WALKS[0];
+    const [start] = water(level);
+    const w = calm(new World(level, ['dark']));
+    const p = w.players[0];
+    for (let i = 0; i < 4; i++) fall(w, start);
+    Object.assign(p, { x: (start + 7) * TILE, y: 10 * TILE, vy: 0, bubble: null });
+    play(w, 0.3, () => idle());
+    for (let i = 0; i < 4; i++) fall(w, start);
+    expect(w.helped).toEqual([]);
+  });
+
+  it('keeps the mushrooms when the level starts again', () => {
+    const [start] = water(WALKS[0]);
+    expect(new World(WALKS[0], ['dark'], { helped: [start] }).helped).toEqual([start]);
+  });
+
+  it.each(LEVELS.map((l, i) => [i + 1, l] as const))('level %i: the power box at the beginning can be reached', (_n, level) => {
+    expect(new World(level, ['dark']).grid[7].slice(0, 8)).not.toContain('P');
+    const w = calm(new World(level, ['dark'], { powerBox: true }));
+    const boxX = (w.grid[7].indexOf('P') + 0.5) * TILE;
+    const seen = () => w.events.some((e) => e.kind === 'power');
+    for (let t = 0; t < 6 && !seen(); t += DT) {
+      const dx = boxX - w.players[0].x;
+      w.update(DT, [{ left: dx < -6, right: dx > 6, jump: Math.abs(dx) < 14 && Math.floor(t * 4) % 2 === 0 }], VIEW);
+    }
+    expect(seen()).toBe(true);
   });
 });

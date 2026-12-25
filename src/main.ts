@@ -15,6 +15,7 @@ import { World, WORLD_H, TILE, type GirlId } from './world';
 const STEP = 1 / 60;
 const PARTY_TIME = 3; // seconds of celebration before the next level
 const BUTTON_TIME = 4.5; // seconds of the last scene before the button to play again
+const LOSSES_FOR_HELP = 5; // in the same level, before a power box waits at the beginning
 const LOST_TIME = 2.6; // seconds before starting the level again
 /** Seconds of each part of the change of level: the circle closes, the card, the circle opens. */
 const CLOSE_TIME = 0.7;
@@ -51,6 +52,8 @@ let level = 0;
 let world = new World(LEVELS[0], girls);
 let playing = false;
 let partyTime = 0;
+/** Times they have lost in this level. */
+let losses = 0;
 /** Stars they had when the level began. */
 let starsBefore = 0;
 /** The change of level going on. `t` runs through its three parts, and `next` loads the level. */
@@ -79,9 +82,9 @@ function resize(): void {
 
 type Hearts = Partial<Record<GirlId, number>>;
 
-function loadLevel(index: number, stars = 0, hearts: Hearts = {}): void {
+function loadLevel(index: number, stars = 0, hearts: Hearts = {}, helped: number[] = []): void {
   level = index;
-  world = new World(LEVELS[index], girls, { hearts });
+  world = new World(LEVELS[index], girls, { hearts, helped, powerBox: losses >= LOSSES_FOR_HELP });
   world.stars = starsBefore = stars;
   partyTime = 0;
   ending = null;
@@ -121,6 +124,7 @@ function dropIn(): void {
 function startGame(): void {
   sound.unlock();
   girls = whoPlays();
+  losses = 0;
   // Everybody starts at the first level. Only the admin can choose another.
   const picked = levels.querySelector<HTMLInputElement>('input:checked');
   loadLevel(admin.on ? Number(picked?.value ?? 0) : 0);
@@ -159,6 +163,7 @@ function celebrate(dt: number): void {
   // The hearts they have left go with them.
   const hearts: Hearts = Object.fromEntries(world.players.map((p) => [p.id, p.hearts]));
   const { stars } = world;
+  losses = 0;
   banner.hidden = true;
   change = { t: 0, next: () => loadLevel(level + 1, stars, hearts) };
 }
@@ -183,11 +188,15 @@ function updateEnding(dt: number): void {
 
 /** Nobody has hearts left: the same level again, with all the hearts. */
 function mourn(dt: number): void {
-  if (partyTime === 0) showBanner('¡Oh, no! ¡Otra vez!', false);
+  if (partyTime === 0) {
+    losses++;
+    showBanner('¡Oh, no! ¡Otra vez!', false);
+  }
   partyTime += dt;
   if (partyTime < LOST_TIME) return;
   banner.hidden = true;
-  change = { t: 0, next: () => loadLevel(level, starsBefore) };
+  const { helped } = world;
+  change = { t: 0, next: () => loadLevel(level, starsBefore, {}, helped) };
 }
 
 function updateChange(dt: number): void {
