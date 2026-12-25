@@ -14,7 +14,7 @@ import { World, WORLD_H, TILE, type GirlId } from './world';
 
 const STEP = 1 / 60;
 const PARTY_TIME = 3; // seconds of celebration before the next level
-const LOST_TIME = 4; // seconds before going back to the menu
+const LOST_TIME = 2.6; // seconds before starting the level again
 /** Seconds of each part of the change of level: the circle closes, the card, the circle opens. */
 const CLOSE_TIME = 0.7;
 const CARD_TIME = 2.6;
@@ -50,6 +50,8 @@ let level = 0;
 let world = new World(LEVELS[0], girls);
 let playing = false;
 let partyTime = 0;
+/** Stars they had when the level began. */
+let starsBefore = 0;
 /** The change of level going on. `t` runs through its three parts, and `next` loads the level. */
 let change: { t: number; next: (() => void) | null } | null = null;
 let view: View = { w: 1000, h: WORLD_H, floor: 0 };
@@ -77,7 +79,7 @@ type Hearts = Partial<Record<GirlId, number>>;
 function loadLevel(index: number, stars = 0, hearts: Hearts = {}): void {
   level = index;
   world = new World(LEVELS[index], girls, { hearts });
-  world.stars = stars;
+  world.stars = starsBefore = stars;
   partyTime = 0;
   renderer.clear();
   banner.hidden = true;
@@ -151,11 +153,13 @@ function celebrate(dt: number): void {
   change = { t: 0, next: () => loadLevel(level + 1, stars, hearts) };
 }
 
-/** Nobody has hearts left: back to the menu, and to the first level. */
+/** Nobody has hearts left: the same level again, with all the hearts. */
 function mourn(dt: number): void {
-  if (partyTime === 0) showBanner('¡Oh, no! ¡A empezar otra vez!', false);
+  if (partyTime === 0) showBanner('¡Oh, no! ¡Otra vez!', false);
   partyTime += dt;
-  if (partyTime > LOST_TIME) showMenu();
+  if (partyTime < LOST_TIME) return;
+  banner.hidden = true;
+  change = { t: 0, next: () => loadLevel(level, starsBefore) };
 }
 
 function updateChange(dt: number): void {
