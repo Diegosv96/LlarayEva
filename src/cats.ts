@@ -97,6 +97,8 @@ export interface CatPose {
   moving?: boolean;
   inAir?: boolean;
   sitting?: boolean;
+  /** Wears a little helmet. */
+  astronaut?: boolean;
   time?: number;
 }
 
@@ -183,5 +185,16 @@ export function drawCat(ctx: CanvasRenderingContext2D, owner: GirlId, pose: CatP
   oval(4.5, 3, 1.6, 1.2, '#e0707f');
   line(1, '#ffffffcc', -3, 4, -11, 3);
   line(1, '#ffffffcc', -3, 5.5, -10, 7);
+  if (pose.astronaut) {
+    oval(0, -4, 18, 17, '#bfe9ff44');
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, -4, 18, 17, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, -4, 13.5, 12.5, 0, Math.PI * 1.55, Math.PI * 1.8);
+    ctx.stroke();
+  }
   ctx.restore();
 }

@@ -1,3 +1,4 @@
+import { Boss, BOSS_H, BOSS_W, type BossEvent } from './boss';
 import { Cat } from './cats';
 import { buildGrid, ROWS, type LevelDef } from './levels';
 
@@ -13,20 +14,26 @@ const RUN_SPEED = 225;
 const RUN_ACCEL = 1500;
 const MAX_FALL = 850;
 const BOUNCE_SPEED = 1150; // off a mushroom, about 7 tiles high
-export const POWER_TIME = 9; // seconds
 const COYOTE_TIME = 0.14; // can still jump just after leaving an edge
 const JUMP_BUFFER = 0.18; // a jump pressed just before landing still counts
-const SAFE_TIME = 2.5; // seconds without damage after being hit
+const RESCUE_SAFE_TIME = 2.5; // seconds without damage after a bubble
+const REVIVED_HEARTS = 2;
+const FIRE_EVERY = 0.45; // seconds
+const AMMO_LIFE = 1.6;
 export const HURT_TIME = 1; // length of the animation when a heart is lost
 const APPEAR_TIME = 0.8; // enemies are harmless while they pop up
 const LAG_TIME = 0.8;
 
 export type GirlId = 'dark' | 'blonde';
-/** Both make her safe, and baddies pop when she touches them. */
-export type Power = 'rainbow' | 'giant';
-export type Surprise = Power | 'starRain';
-const SURPRISES: Surprise[] = ['rainbow', 'giant', 'starRain'];
-export type EnemyKind = 'slime' | 'frog' | 'bee';
+/**
+ * rainbow and giant: baddies pop when touched. fire: throws fireballs by itself.
+ * wings: every press of jump flaps higher. shield: takes one hit for her.
+ */
+export type Power = 'rainbow' | 'giant' | 'fire' | 'wings' | 'shield';
+/** Seconds that each one lasts. */
+export const POWER_TIME: Record<Power, number> = { rainbow: 9, giant: 9, fire: 12, wings: 12, shield: 30 };
+const POWERS = Object.keys(POWER_TIME) as Power[];
+export type EnemyKind = 'slime' | 'frog' | 'bee' | 'hedgehog';
 
 /** The dark-haired girl is a bit taller. */
 export const GIRL_HEIGHT: Record<GirlId, number> = { dark: 64, blonde: 54 };
@@ -54,8 +61,6 @@ export interface Bubble {
   fromY: number;
   toX: number;
   toY: number;
-  /** Gives all the hearts back when it pops. */
-  refill: boolean;
 }
 
 export interface Player extends Body {
@@ -73,8 +78,11 @@ export interface Player extends Body {
   safeX: number;
   safeY: number;
   bubble: Bubble | null;
+  /** Lost all her hearts. She floats beside her friend until a heart brings her back. */
+  out: boolean;
   power: Power | null;
   powerTime: number;
+  reload: number;
 }
 
 export interface Enemy extends Body {
@@ -91,7 +99,7 @@ export interface Pickup {
   x: number;
   y: number;
   taken: boolean;
-  /** Still coming down in a star rain. */
+  /** Still coming down. */
   falling?: boolean;
 }
 
@@ -102,18 +110,34 @@ export interface Mushroom {
   squash: number;
 }
 
+export interface Fireball {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+}
+
 export type EventKind =
+  | BossEvent
   | 'jump' | 'star' | 'heart' | 'stomp' | 'hurt'
-  | 'bump' | 'splash' | 'bubble' | 'pop' | 'appear' | 'win' | 'boing' | 'gift';
+  | 'bump' | 'splash' | 'bubble' | 'pop' | 'appear' | 'win' | 'boing' | 'power' | 'fire' | 'flap' | 'shieldBreak' | 'lose';
 
 export interface GameEvent {
   kind: EventKind;
   x: number;
   y: number;
+  power?: Power;
 }
 
-const SOLID = new Set(['#', 'B', '?', 'H', 'G', 'U']);
-const ENEMIES: Record<string, EnemyKind> = { s: 'slime', f: 'frog', b: 'bee' };
+export interface WorldOptions {
+  random?: () => number;
+  /** Hearts each girl brings from the level before. */
+  hearts?: Partial<Record<GirlId, number>>;
+}
+
+const SOLID = new Set(['#', 'B', '?', 'H', 'P', 'U']);
+const ENEMIES: Record<string, EnemyKind> = { s: 'slime', f: 'frog', b: 'bee', e: 'hedgehog' };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -128,29 +152,38 @@ export class World {
   readonly enemies: Enemy[] = [];
   readonly pickups: Pickup[] = [];
   readonly mushrooms: Mushroom[] = [];
+  readonly fireballs: Fireball[] = [];
+  readonly boss: Boss | null;
   /** Seconds left of each block's bump animation, keyed by "col,row". */
   readonly bumps = new Map<string, number>();
   goalX = 0;
   stars = 0;
   time = 0;
   won = false;
+  /** Every girl is out of hearts. */
+  lost = false;
   cameraX = 0;
   events: GameEvent[] = [];
 
   private readonly gravity: number;
   private readonly jumpScale: number;
-  private lastSurprise: Surprise | null = null;
+  private readonly random: () => number;
+  private lastPower: Power | null = null;
 
-  constructor(level: LevelDef, girls: GirlId[], private readonly random: () => number = Math.random) {
+  constructor(readonly level: LevelDef, girls: GirlId[], options: WorldOptions = {}) {
     const pull = level.gravity ?? 1;
     this.gravity = GRAVITY * pull;
-    this.jumpScale = pull < 1 ? 0.8 : 1;
+    this.jumpScale = pull < 1 ? 0.71 : 1;
+    this.random = options.random ?? Math.random;
     this.grid = buildGrid(level);
     this.cols = this.grid[0].length;
     this.width = this.cols * TILE;
     this.theme = level.theme;
     this.readObjects();
-    this.players = girls.map((id, i) => this.makePlayer(id, 150 + i * 110));
+    this.players = girls.map((id, i) => this.makePlayer(id, 150 + i * 110, options.hearts?.[id]));
+    this.boss = level.boss
+      ? new Boss((ROWS - 2) * TILE, this.width, (kind, x, y) => this.emit(kind, x, y))
+      : null;
     this.cats = this.players.map((p) => new Cat(p.id, p));
   }
 
@@ -159,19 +192,19 @@ export class World {
     const friend = this.players[0];
     const p = this.makePlayer(id, friend.safeX);
     p.y = p.safeY = friend.safeY;
-    p.safeTime = SAFE_TIME;
+    p.safeTime = RESCUE_SAFE_TIME;
     this.players.push(p);
     this.cats.push(new Cat(id, p));
     this.emit('pop', p.x, p.y - p.h / 2);
   }
 
-  private makePlayer(id: GirlId, x: number): Player {
+  private makePlayer(id: GirlId, x: number, hearts = MAX_HEARTS): Player {
     const y = (ROWS - 2) * TILE;
     return {
       id, x, y, vx: 0, vy: 0, w: 30, h: GIRL_HEIGHT[id], grounded: true,
-      facing: 1, hearts: MAX_HEARTS, safeTime: 0, hurtTime: 0, coyote: 0, buffer: 0,
+      facing: 1, hearts, safeTime: 0, hurtTime: 0, coyote: 0, buffer: 0,
       jumpHeld: false, runDistance: 0, lag: 0, safeX: x, safeY: y, bubble: null,
-      power: null, powerTime: 0,
+      out: false, power: null, powerTime: 0, reload: 0,
     };
   }
 
@@ -222,18 +255,21 @@ export class World {
       else this.bumps.set(key, t - dt);
     }
     for (const m of this.mushrooms) m.squash = Math.max(0, m.squash - dt);
-    this.dropStars(dt);
+    this.dropPickups(dt);
     this.players.forEach((p, i) => {
       p.powerTime = Math.max(0, p.powerTime - dt);
       if (p.powerTime === 0) p.power = null;
       p.hurtTime = Math.max(0, p.hurtTime - dt);
-      if (p.bubble) this.updateBubble(p, p.bubble, dt);
+      if (p.out) this.updateOut(p, dt);
+      else if (p.bubble) this.updateBubble(p, p.bubble, dt);
       else this.updatePlayer(p, controls[i], dt);
     });
-    this.players.forEach((p, i) => this.cats[i].update(p, dt));
+    if (!this.lost) this.players.forEach((p, i) => this.cats[i].update({ ...p, bubble: p.bubble ?? p.out }, dt));
     for (const e of this.enemies) this.updateEnemy(e, dt);
+    this.moveFireballs(dt);
+    this.updateBoss(dt);
     this.moveCamera(viewW, dt);
-    if (!this.won) this.checkGoal();
+    if (!this.won && !this.lost && this.goalX > 0) this.checkGoal();
   }
 
   // ---------------------------------------------------------------- players
@@ -241,7 +277,9 @@ export class World {
   private updatePlayer(p: Player, input: Controls, dt: number): void {
     const move = this.won ? 0 : Number(input.right) - Number(input.left);
     const target = move * RUN_SPEED;
-    p.vx += clamp(target - p.vx, -RUN_ACCEL * dt, RUN_ACCEL * dt);
+    // With little gravity there is little grip, so she drifts.
+    const grip = RUN_ACCEL * dt * (this.gravity < GRAVITY ? 0.45 : 1);
+    p.vx += clamp(target - p.vx, -grip, grip);
     if (move > 0) p.facing = 1;
     if (move < 0) p.facing = -1;
 
@@ -256,7 +294,13 @@ export class World {
       p.coyote = 0;
       p.grounded = false;
       if (!party) this.emit('jump', p.x, p.y);
+    } else if (pressed && p.power === 'wings' && !this.won) {
+      p.vy = -560 * this.jumpScale;
+      p.buffer = 0;
+      this.emit('flap', p.x, p.y);
     }
+    if (p.power === 'wings') p.vy = Math.min(p.vy, 260); // and glides down
+    if (p.power === 'fire' && !this.won) this.shoot(p, dt);
 
     this.moveBody(p, dt, (col, row) => this.hitBlock(col, row));
     if (p.grounded) p.runDistance += Math.abs(p.vx) * dt;
@@ -300,11 +344,11 @@ export class World {
 
   /** Carries a girl in a bubble to firm ground: hers, or her friend's if hers is off screen. */
   private rescue(p: Player, duration: number, toFriend = false): void {
-    const friend = this.players.find((q) => q !== p);
+    const friend = this.friendOf(p);
     const spot = friend && (toFriend || p.safeX < this.cameraX + TILE) ? friend : p;
     p.bubble = {
       t: 0, duration, fromX: p.x, fromY: Math.min(p.y, WORLD_H),
-      toX: spot.safeX, toY: spot.safeY, refill: p.hearts === 0,
+      toX: spot.safeX, toY: spot.safeY,
     };
     p.vx = p.vy = p.lag = 0;
     p.grounded = false;
@@ -319,10 +363,9 @@ export class World {
     p.y = b.fromY + (b.toY - b.fromY) * ease - Math.sin(Math.PI * k) * 110;
     if (k < 1) return;
     p.bubble = null;
-    if (b.refill) p.hearts = MAX_HEARTS;
     p.safeX = b.toX;
     p.safeY = b.toY;
-    p.safeTime = SAFE_TIME;
+    p.safeTime = RESCUE_SAFE_TIME;
     this.emit('pop', p.x, p.y - p.h / 2);
   }
 
@@ -337,7 +380,10 @@ export class World {
 
   private gain(kind: Pickup['kind'], p: Player, x: number, y: number): void {
     if (kind === 'star') this.stars++;
-    else p.hearts = Math.min(MAX_HEARTS, p.hearts + 1);
+    else {
+      p.hearts = Math.min(MAX_HEARTS, p.hearts + 1);
+      for (const q of this.players) if (q.out) this.revive(q, p);
+    }
     this.emit(kind, x, y);
   }
 
@@ -353,35 +399,186 @@ export class World {
       this.emit('star', x, y - 20);
     } else if (cell === 'H') {
       this.grid[row][col] = 'U';
-      for (const p of this.players) p.hearts = Math.min(MAX_HEARTS, p.hearts + 1);
+      const helper = this.players.find((p) => !p.out);
+      for (const p of this.players) {
+        if (p.out && helper) this.revive(p, helper);
+        else p.hearts = Math.min(MAX_HEARTS, p.hearts + 1);
+      }
       this.emit('heart', x, y - 20);
-    } else if (cell === 'G') {
+    } else if (cell === 'P') {
       this.grid[row][col] = 'U';
-      this.surprise(x, y);
+      this.givePower(x, y);
     } else {
       this.emit('bump', x, y + TILE);
     }
   }
 
-  /** Opens a present. Both girls get the surprise, so there is nothing to fight over. */
-  private surprise(x: number, y: number): void {
-    const choices = SURPRISES.filter((s) => s !== this.lastSurprise);
-    const surprise = choices[Math.floor(this.random() * choices.length)];
-    this.lastSurprise = surprise;
-    this.emit('gift', x, y - 20);
-    if (surprise !== 'starRain') {
-      for (const p of this.players) Object.assign(p, { power: surprise, powerTime: POWER_TIME });
+  /** Both girls get the power, so there is nothing to fight over. */
+  private givePower(x: number, y: number): void {
+    const choices = POWERS.filter((p) => p !== this.lastPower);
+    const power = choices[Math.floor(this.random() * choices.length)];
+    this.lastPower = power;
+    this.events.push({ kind: 'power', x, y: y - 20, power });
+    for (const p of this.players) if (!p.out) Object.assign(p, { power, powerTime: POWER_TIME[power], reload: 0 });
+  }
+
+  private friendOf(p: Player): Player | undefined {
+    return this.players.find((q) => q !== p && !q.out);
+  }
+
+  /** Takes a heart. Returns true if it was her last one. */
+  private loseHeart(p: Player): boolean {
+    p.hearts--;
+    p.safeTime = this.level.mercy;
+    p.hurtTime = HURT_TIME;
+    this.emit('hurt', p.x, p.y - p.h / 2);
+    if (p.hearts > 0) return false;
+    p.out = true;
+    p.power = null;
+    p.bubble = null;
+    p.vx = 0;
+    p.vy = -620;
+    p.grounded = false;
+    if (this.players.every((q) => q.out)) {
+      this.lost = true;
+      this.emit('lose', p.x, p.y);
+    }
+    return true;
+  }
+
+  /** Any touch that hurts goes through here. */
+  private hurt(p: Player): void {
+    if (p.safeTime > 0 || this.won) return;
+    if (p.power === 'shield') {
+      p.power = null;
+      p.safeTime = this.level.mercy;
+      this.emit('shieldBreak', p.x, p.y - p.h / 2);
+    } else this.loseHeart(p);
+  }
+
+  private updateOut(p: Player, dt: number): void {
+    const friend = this.friendOf(p);
+    if (friend) {
+      const k = Math.min(1, dt * 4);
+      p.x += (friend.x - 60 - p.x) * k;
+      p.y += (friend.y - 80 + Math.sin(this.time * 2.5) * 10 - p.y) * k;
       return;
     }
-    for (let i = 0; i < 14; i++) {
-      this.pickups.push({
-        kind: 'star', taken: false, falling: true,
-        x: clamp(x - 230 + i * 36, 20, this.width - 20), y: -30 - ((i * 7) % 5) * 60,
+    // Nobody left: she tumbles off the screen.
+    p.vy += GRAVITY * 0.6 * dt;
+    p.y += p.vy * dt;
+  }
+
+  private revive(p: Player, friend: Player): void {
+    p.out = false;
+    p.hearts = REVIVED_HEARTS;
+    p.bubble = { t: 0, duration: 0.9, fromX: p.x, fromY: p.y, toX: friend.safeX, toY: friend.safeY };
+    p.vx = p.vy = 0;
+  }
+
+  private static invincible(p: Player): boolean {
+    return p.power === 'rainbow' || p.power === 'giant';
+  }
+
+  // ------------------------------------------------------------- fireballs
+
+  private shoot(p: Player, dt: number): void {
+    p.reload -= dt;
+    if (p.reload > 0) return;
+    p.reload = FIRE_EVERY;
+    this.fireballs.push({ x: p.x + p.facing * 20, y: p.y - p.h * 0.5, vx: p.facing * 420, vy: 60, life: AMMO_LIFE });
+    this.emit('fire', p.x, p.y);
+  }
+
+  private moveFireballs(dt: number): void {
+    for (const f of this.fireballs) {
+      f.life -= dt;
+      f.x += f.vx * dt;
+      const col = Math.floor(f.x / TILE);
+      if (this.isSolid(col, Math.floor((f.y - 4) / TILE))) f.life = 0;
+      f.vy += 1300 * dt;
+      f.y += f.vy * dt;
+      const row = Math.floor((f.y + 9) / TILE);
+      if (f.vy > 0 && (this.isSolid(col, row) || this.cell(col, row) === '=')) {
+        f.y = row * TILE - 9;
+        f.vy = -330;
+      }
+      for (const e of this.enemies) {
+        if (f.life <= 0 || e.state !== 'alive') continue;
+        if (Math.abs(e.x - f.x) > 28 || f.y < e.y - e.h - 12 || f.y > e.y + 6) continue;
+        this.squash(e);
+        f.life = 0;
+      }
+      const b = this.boss;
+      if (b && f.life > 0 && Math.abs(b.x - f.x) < BOSS_W / 2 + 8 && f.y > b.y - BOSS_H && b.active) {
+        f.life = 0;
+        this.hitBoss();
+      }
+    }
+    for (let i = this.fireballs.length - 1; i >= 0; i--) if (this.fireballs[i].life <= 0) this.fireballs.splice(i, 1);
+  }
+
+  private squash(e: Enemy): void {
+    e.state = 'squashed';
+    e.t = 0;
+    this.emit('stomp', e.x, e.y - e.h / 2);
+  }
+
+  // ------------------------------------------------------------- the uncle
+
+  private hitBoss(): void {
+    const boss = this.boss;
+    if (!boss?.hit()) return;
+    if (boss.state === 'beaten') {
+      this.won = true;
+      const helper = this.players.find((p) => !p.out);
+      if (helper) for (const p of this.players) if (p.out) this.revive(p, helper);
+      this.enemies.length = 0;
+      return;
+    }
+    // Every other bump shakes a heart loose, and a power box fills up again.
+    if (boss.health % 2 === 0) {
+      this.pickups.push({ kind: 'heart', x: clamp(boss.x, 100, this.width - 100), y: 60, taken: false, falling: true });
+      const row = this.grid.findIndex((cells) => cells.includes('U'));
+      if (row >= 0) this.grid[row][this.grid[row].indexOf('U')] = 'P';
+    }
+    if (boss.phase === 3) {
+      const x = boss.x > this.width / 2 ? 90 : this.width - 90;
+      this.enemies.push({
+        kind: 'slime', state: 'appearing', t: 0, dir: x < boss.x ? 1 : -1, x, y: (ROWS - 2) * TILE,
+        homeX: x, homeY: (ROWS - 2) * TILE, vx: 0, vy: 0, w: 36, h: 32, grounded: true,
       });
     }
   }
 
-  private dropStars(dt: number): void {
+  private updateBoss(dt: number): void {
+    const boss = this.boss;
+    if (!boss) return;
+    const inPlay = this.players.filter((p) => !p.out && !p.bubble);
+    if (!this.lost) boss.update(dt, inPlay);
+    if (this.won) return;
+    for (const p of inPlay) {
+      for (const s of boss.shoes) {
+        if (Math.abs(s.x - p.x) > 26 || s.y < p.y - p.h - 8 || s.y > p.y + 4) continue;
+        s.y = Infinity;
+        if (!World.invincible(p)) this.hurt(p);
+      }
+      for (const w of boss.waves) {
+        if (Math.abs(w.x - p.x) < 26 && p.y > boss.y - 22 && !World.invincible(p)) this.hurt(p);
+      }
+      if (!boss.active || p.out) continue;
+      if (Math.abs(boss.x - p.x) > (BOSS_W + p.w) / 2 || p.y < boss.y - BOSS_H || p.y - p.h > boss.y) continue;
+      const stomp = p.vy > 40 && p.y < boss.y - BOSS_H * 0.45;
+      if (stomp) {
+        p.vy = -640;
+        p.grounded = false;
+      }
+      if (stomp || World.invincible(p)) this.hitBoss();
+      else this.hurt(p);
+    }
+  }
+
+  private dropPickups(dt: number): void {
     for (const s of this.pickups) {
       if (!s.falling) continue;
       s.y += 190 * dt;
@@ -395,29 +592,19 @@ export class World {
     for (const e of this.enemies) {
       if (e.state !== 'alive') continue;
       if (Math.abs(e.x - p.x) > (e.w + p.w) / 2 || p.y < e.y - e.h || p.y - p.h > e.y) continue;
-      if (p.power) {
-        e.state = 'squashed';
-        e.t = 0;
-        this.emit('stomp', e.x, e.y - e.h / 2);
+      if (World.invincible(p)) {
+        this.squash(e);
         continue;
       }
       // Generous: any touch while falling from above the enemy's feet counts as a stomp.
-      if (p.vy > 40 && p.y < e.y - 4) {
-        e.state = 'squashed';
-        e.t = 0;
-        p.vy = -520;
+      if (e.kind !== 'hedgehog' && p.vy > 40 && p.y < e.y - 4) {
+        this.squash(e);
+        p.vy = -520 * this.jumpScale;
         p.grounded = false;
-        this.emit('stomp', e.x, e.y - e.h / 2);
       } else if (p.safeTime === 0) {
-        p.hearts--;
-        p.safeTime = SAFE_TIME;
-        p.hurtTime = HURT_TIME;
         e.dir = e.x > p.x ? 1 : -1;
-        this.emit('hurt', p.x, p.y - p.h / 2);
-        if (p.hearts === 0) {
-          this.rescue(p, 3);
-          return;
-        }
+        this.hurt(p);
+        if (p.out) return;
       }
     }
   }
@@ -427,7 +614,7 @@ export class World {
   private updateEnemy(e: Enemy, dt: number): void {
     e.t += dt;
     if (e.state === 'hidden') {
-      if (this.players.some((p) => !p.bubble && Math.abs(e.x - p.x) < 430)) {
+      if (this.players.some((p) => !p.bubble && !p.out && Math.abs(e.x - p.x) < 430)) {
         e.state = 'appearing';
         e.t = 0;
         this.emit('appear', e.x, e.y);
@@ -440,22 +627,25 @@ export class World {
     }
     if (e.state !== 'alive') return;
 
+    const speed = this.level.speed;
     if (e.kind === 'bee') {
       if (Math.abs(e.x - e.homeX) > 100) e.dir = e.x > e.homeX ? -1 : 1;
-      e.x += e.dir * 50 * dt;
+      e.x += e.dir * 50 * speed * dt;
       e.y = e.homeY + Math.sin(e.t * 2) * 30;
       return;
     }
-    if (e.kind === 'slime') {
+    if (e.kind === 'slime' || e.kind === 'hedgehog') {
       if (!this.floorAhead(e, 26)) e.dir = e.dir === 1 ? -1 : 1;
-      e.vx = e.dir * 42;
+      e.vx = e.dir * (e.kind === 'slime' ? 42 : 30) * speed;
     } else if (e.grounded) {
       e.vx = 0;
-      if (e.t > 1.6) {
-        if (!this.floorAhead(e, 80)) e.dir = e.dir === 1 ? -1 : 1;
+      if (e.t > 1.6 / speed) {
+        // With less gravity it stays up longer, so it lands further away.
+        const leap = 80 / Math.min(1, this.gravity / GRAVITY / this.jumpScale);
+        if (!this.floorAhead(e, leap)) e.dir = e.dir === 1 ? -1 : 1;
         e.t = 0;
         e.vx = e.dir * 90;
-        e.vy = -560;
+        e.vy = -560 * this.jumpScale;
         e.grounded = false;
       }
     }
@@ -524,7 +714,9 @@ export class World {
   // -------------------------------------------------------- camera and goal
 
   private moveCamera(viewW: number, dt: number): void {
-    const focus = this.players.map((p) => (p.bubble ? p.bubble.toX : p.x));
+    const inPlay = this.players.filter((p) => !p.out);
+    if (inPlay.length === 0) return;
+    const focus = inPlay.map((p) => (p.bubble ? p.bubble.toX : p.x));
     const lead = Math.max(...focus);
     const middle = (lead + Math.min(...focus)) / 2;
     // Show both girls, but never let the one behind hold back the one in front.
@@ -532,7 +724,7 @@ export class World {
     const target = clamp(wanted, 0, Math.max(0, this.width - viewW));
     this.cameraX += (target - this.cameraX) * Math.min(1, dt * 6);
 
-    for (const p of this.players) {
+    for (const p of inPlay) {
       const behind = !p.bubble && p.x < this.cameraX - 10;
       p.lag = behind ? p.lag + dt : 0;
       if (p.lag > LAG_TIME) this.rescue(p, 1.3, true);
@@ -540,13 +732,14 @@ export class World {
   }
 
   private checkGoal(): void {
-    const winner = this.players.find((p) => !p.bubble && p.grounded && p.x >= this.goalX - 20);
+    const winner = this.players.find((p) => !p.bubble && !p.out && p.grounded && p.x >= this.goalX - 20);
     if (!winner) return;
     this.won = true;
     winner.safeX = winner.x;
     winner.safeY = winner.y;
     for (const p of this.players) {
-      if (p !== winner && !p.bubble && Math.abs(p.x - winner.x) > 200) this.rescue(p, 1.3, true);
+      if (p.out) this.revive(p, winner);
+      else if (p !== winner && !p.bubble && Math.abs(p.x - winner.x) > 200) this.rescue(p, 1.3, true);
       else if (p.bubble) Object.assign(p.bubble, { toX: winner.x - 60, toY: winner.y });
     }
     this.emit('win', this.goalX, winner.y - 100);

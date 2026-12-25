@@ -31,14 +31,8 @@
         </span>
       </button>
       <p id="join-hint"></p>
-      <fieldset class="levels">
+      <fieldset class="levels" hidden>
         <legend>Nivel</legend>
-        <label><input type="radio" name="level" value="0" checked /><span>1</span></label>
-        <label><input type="radio" name="level" value="1" /><span>2</span></label>
-        <label><input type="radio" name="level" value="2" /><span>3</span></label>
-        <label><input type="radio" name="level" value="3" /><span>4</span></label>
-        <label><input type="radio" name="level" value="4" /><span>5</span></label>
-        <label><input type="radio" name="level" value="5" /><span>6</span></label>
       </fieldset>
       <button type="button" id="controllers">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -47,7 +41,21 @@
         </svg>
         Mandos: <span id="controller-count">0</span>
       </button>
+      <button type="button" id="admin">Administrador</button>
     </main>
+
+    <dialog id="admin-dialog" aria-labelledby="admin-title">
+      <form>
+        <h2 id="admin-title">Administrador</h2>
+        <label for="admin-password">Contraseña</label>
+        <input id="admin-password" type="password" autocomplete="off" />
+        <p role="status"></p>
+        <div class="setup-end">
+          <button type="button" class="cancel">Cancelar</button>
+          <button type="submit" class="enter-admin">Entrar</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="setup" aria-labelledby="setup-title">
       <h2 id="setup-title">Mandos</h2>

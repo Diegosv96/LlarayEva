@@ -12,7 +12,15 @@ const EFFECTS: Partial<Record<EventKind, { wave: OscillatorType; notes: Note[]; 
   splash: { wave: 'sine', notes: [[500, 0, 0.3]], slide: 0.3 },
   pop: { wave: 'sine', notes: [[500, 0, 0.09]], slide: 2.2 },
   boing: { wave: 'sine', notes: [[180, 0, 0.35]], slide: 4 },
-  gift: { wave: 'triangle', notes: [[659, 0, 0.1], [784, 0.09, 0.1], [988, 0.18, 0.1], [1319, 0.27, 0.35]] },
+  power: { wave: 'triangle', notes: [[659, 0, 0.1], [784, 0.09, 0.1], [988, 0.18, 0.1], [1319, 0.27, 0.35]] },
+  fire: { wave: 'triangle', notes: [[520, 0, 0.12]], slide: 0.4 },
+  flap: { wave: 'sine', notes: [[280, 0, 0.13]], slide: 1.7 },
+  shieldBreak: { wave: 'sine', notes: [[900, 0, 0.1], [600, 0.08, 0.2]], slide: 0.7 },
+  lose: { wave: 'triangle', notes: [[523, 0, 0.2], [494, 0.2, 0.2], [440, 0.4, 0.2], [349, 0.6, 0.5]] },
+  thud: { wave: 'triangle', notes: [[95, 0, 0.35]], slide: 0.4 },
+  throw: { wave: 'sine', notes: [[420, 0, 0.2]], slide: 1.9 },
+  bossHit: { wave: 'square', notes: [[220, 0, 0.12], [150, 0.1, 0.22]], slide: 0.6 },
+  beaten: { wave: 'triangle', notes: [[700, 0, 0.7]], slide: 0.15 },
   win: {
     wave: 'triangle',
     notes: [[523, 0, 0.15], [659, 0.15, 0.15], [784, 0.3, 0.15], [1047, 0.45, 0.3], [784, 0.75, 0.15], [1047, 0.9, 0.5]],
@@ -77,17 +85,18 @@ export class Sound {
   }
 
   /** Call every frame while playing. The music stops by itself when the calls stop. */
-  music(): void {
+  music(boss = false): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (this.nextTime < now) this.nextTime = now + 0.05;
     while (this.nextTime < now + 0.15) {
       const i = this.step % TUNE.length;
       const melody = TUNE[i];
-      if (melody !== null) this.note('triangle', pitch(melody), this.nextTime, 0.17, 0.045);
-      if (i % 4 === 0) this.note('sine', pitch(BASS[i / 4] - 12), this.nextTime, 0.4, 0.07);
+      const key = boss ? -5 : 0; // the same tune, lower and faster
+      if (melody !== null) this.note('triangle', pitch(melody + key), this.nextTime, 0.17, 0.045);
+      if (i % 4 === 0) this.note('sine', pitch(BASS[i / 4] - 12 + key), this.nextTime, 0.4, 0.07);
       this.step++;
-      this.nextTime += STEP;
+      this.nextTime += boss ? STEP * 0.72 : STEP;
     }
   }
 

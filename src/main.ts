@@ -1,4 +1,5 @@
 import './style.css';
+import { Admin } from './admin';
 import { Sound } from './audio';
 import { drawCat } from './cats';
 import { ControllerSetup } from './controller-setup';
@@ -8,11 +9,16 @@ import { drawGirl } from './girls';
 import { Input } from './input';
 import { LEVELS } from './levels';
 import { MenuNav, type Screen } from './menu-nav';
-import { isChristmas, Renderer, type View } from './render';
+import { Renderer, type View } from './render';
 import { World, WORLD_H, TILE, type GirlId } from './world';
 
 const STEP = 1 / 60;
-const PARTY_TIME = 4.5; // seconds of celebration between levels
+const PARTY_TIME = 3; // seconds of celebration before the next level
+const LOST_TIME = 4; // seconds before going back to the menu
+/** Seconds of each part of the change of level: the circle closes, the card, the circle opens. */
+const CLOSE_TIME = 0.7;
+const CARD_TIME = 2.6;
+const OPEN_TIME = 0.7;
 const MIN_VIEW_W = 620;
 
 function el<T extends HTMLElement>(id: string): T {
@@ -28,10 +34,12 @@ const banner = el('banner');
 const homeButton = el('home');
 const soundButton = el('sound');
 const pad = el('pad');
+const levels = menu.querySelector<HTMLElement>('.levels')!;
 
 const gamepads = new Gamepads(browserPads);
 const setup = new ControllerSetup(el<HTMLDialogElement>('setup'), gamepads);
 new Fullscreen(el('fullscreen'));
+const admin = new Admin(el<HTMLDialogElement>('admin-dialog'), showAdmin);
 const awake = new ScreenAwake();
 const input = new Input(pad, gamepads);
 const sound = new Sound();
@@ -42,6 +50,8 @@ let level = 0;
 let world = new World(LEVELS[0], girls);
 let playing = false;
 let partyTime = 0;
+/** The change of level going on. `t` runs through its three parts, and `next` loads the level. */
+let change: { t: number; next: (() => void) | null } | null = null;
 let view: View = { w: 1000, h: WORLD_H, floor: 0 };
 let scale = 1;
 let touch = matchMedia('(pointer: coarse)').matches;
@@ -62,9 +72,11 @@ function resize(): void {
   ctx.setTransform(scale * ratio, 0, 0, scale * ratio, 0, 0);
 }
 
-function loadLevel(index: number, stars: number): void {
+type Hearts = Partial<Record<GirlId, number>>;
+
+function loadLevel(index: number, stars = 0, hearts: Hearts = {}): void {
   level = index;
-  world = new World(LEVELS[index], girls);
+  world = new World(LEVELS[index], girls, { hearts });
   world.stars = stars;
   partyTime = 0;
   renderer.clear();
@@ -89,7 +101,7 @@ function whoPlays(): GirlId[] {
 
 /** A girl whose controller joins during a game appears next to her friend. */
 function dropIn(): void {
-  if (!playing || world.won) return;
+  if (!playing || world.won || world.lost) return;
   for (const id of gamepads.joined) {
     if (girls.includes(id)) continue;
     girls = [...girls, id];
@@ -102,38 +114,82 @@ function dropIn(): void {
 function startGame(): void {
   sound.unlock();
   girls = whoPlays();
-  const picked = menu.querySelector<HTMLInputElement>('input[name="level"]:checked');
-  loadLevel(Number(picked?.value ?? 0), 0);
+  // Everybody starts at the first level. Only the admin can choose another.
+  const picked = levels.querySelector<HTMLInputElement>('input:checked');
+  loadLevel(admin.on ? Number(picked?.value ?? 0) : 0);
+  change = { t: CLOSE_TIME, next: null };
   setPlaying(true);
 }
 
 function showMenu(): void {
   girls = ['dark', 'blonde'];
-  loadLevel(0, 0);
+  change = null;
+  loadLevel(0);
   setPlaying(false);
+}
+
+function showBanner(text: string, button: boolean): void {
+  el('banner-text').textContent = text;
+  el('banner-stars').textContent = String(world.stars);
+  el('again').hidden = !button;
+  banner.hidden = false;
 }
 
 function celebrate(dt: number): void {
   const last = level === LEVELS.length - 1;
   if (partyTime === 0) {
-    el('banner-text').textContent = last ? '¡Lo habéis conseguido!' : '¡Muy bien!';
-    if (last && girls.length === 1) el('banner-text').textContent = '¡Lo has conseguido!';
-    el('banner-stars').textContent = String(world.stars);
-    el('again').hidden = !last;
-    banner.hidden = false;
+    const beaten = girls.length > 1 ? '¡Habéis ganado al tío!' : '¡Has ganado al tío!';
+    showBanner(last ? beaten : '¡Muy bien!', last);
   }
   partyTime += dt;
   if (Math.random() < 0.35) renderer.confetti(world.cameraX, 0, view.w);
-  if (!last && partyTime > PARTY_TIME) loadLevel(level + 1, world.stars);
+  if (last || partyTime < PARTY_TIME) return;
+  // The hearts they have left go with them.
+  const hearts: Hearts = Object.fromEntries(world.players.map((p) => [p.id, p.hearts]));
+  const { stars } = world;
+  banner.hidden = true;
+  change = { t: 0, next: () => loadLevel(level + 1, stars, hearts) };
 }
 
+/** Nobody has hearts left: back to the menu, and to the first level. */
+function mourn(dt: number): void {
+  if (partyTime === 0) showBanner('¡Oh, no! ¡A empezar otra vez!', false);
+  partyTime += dt;
+  if (partyTime > LOST_TIME) showMenu();
+}
+
+function updateChange(dt: number): void {
+  if (!change) return;
+  change.t += dt;
+  if (change.t >= CLOSE_TIME && change.next) {
+    change.next();
+    change.next = null;
+  }
+  if (change.t > CLOSE_TIME + CARD_TIME + OPEN_TIME) change = null;
+}
+
+function drawChange(): void {
+  if (!change) return;
+  const card = change.t - CLOSE_TIME;
+  if (card < 0) renderer.iris(world, view, 1 - change.t / CLOSE_TIME);
+  else if (card < CARD_TIME) renderer.card(world, view, level + 1, LEVELS.length, card);
+  else renderer.iris(world, view, (card - CARD_TIME) / OPEN_TIME);
+}
+
+const NO_KEYS = { left: false, right: false, jump: false };
+
 function update(dt: number): void {
-  world.update(dt, playing ? input.read() : girls.map(() => ({ left: false, right: false, jump: false })), view.w);
+  if (change) {
+    updateChange(dt);
+    return;
+  }
+  world.update(dt, playing ? input.read() : girls.map(() => NO_KEYS), view.w);
   renderer.react(world.events);
   if (playing) for (const e of world.events) sound.play(e.kind);
   world.events = [];
   if (world.won) celebrate(dt);
-  else if (playing) sound.music();
+  else if (world.lost) mourn(dt);
+  else if (playing) sound.music(world.boss !== null);
 }
 
 let previous = performance.now();
@@ -152,6 +208,7 @@ function frame(now: number): void {
     pending -= STEP;
   }
   renderer.draw(world, view, elapsed, playing);
+  drawChange();
   requestAnimationFrame(frame);
 }
 
@@ -164,17 +221,18 @@ function currentScreen(): Screen | null {
     const rows = [...all(dialog, 'li'), ...all(dialog, '.setup-end')].map((row) => all(row, 'button'));
     return { rows, first: dialog.querySelector<HTMLElement>('.close') };
   }
+  if (admin.asking) return { rows: [], first: null };
   if (!playing) {
     return {
       rows: [
-        all(document.body, '.corner button'), [el('play')], all(menu, '.levels label'), [el('controllers')],
+        all(document.body, '.corner button'), [el('play')], all(levels, 'label'), [el('controllers')],
       ],
       first: el('play'),
     };
   }
   // A moment's wait, so that nobody skips the final party by still jumping.
   const again = el('again');
-  return world.won && !again.hidden && partyTime > 2 ? { rows: [[again]], first: again } : null;
+  return !change && world.won && !again.hidden && partyTime > 2 ? { rows: [[again]], first: again } : null;
 }
 const nav = new MenuNav(gamepads, currentScreen, showMenu);
 
@@ -195,6 +253,20 @@ function showWhoPlays(): void {
   ][count];
 }
 
+function listLevels(): void {
+  LEVELS.forEach((def, i) => {
+    const label = document.createElement('label');
+    label.title = def.name;
+    label.innerHTML = `<input type="radio" name="level" value="${i}" ${i === 0 ? 'checked' : ''} /><span>${i + 1}</span>`;
+    levels.append(label);
+  });
+}
+
+function showAdmin(): void {
+  levels.hidden = !admin.on;
+  el('admin').textContent = admin.on ? 'Salir de administrador' : 'Administrador';
+}
+
 function paintPortraits(): void {
   for (const c of document.querySelectorAll<HTMLCanvasElement>('canvas[data-girls]')) {
     const who = c.dataset.girls!.split(' ') as GirlId[];
@@ -205,7 +277,7 @@ function paintPortraits(): void {
       g.scale(3.5, 3.5);
       if (who.length === 2 && i === 1) g.scale(-1, 1);
       g.translate(-12, 0);
-      drawGirl(g, id, { festive: isChristmas(new Date()) });
+      drawGirl(g, id);
       g.translate(34, 0);
       drawCat(g, id, { sitting: true });
       g.restore();
@@ -214,6 +286,7 @@ function paintPortraits(): void {
 }
 
 el('play').addEventListener('click', startGame);
+el('admin').addEventListener('click', () => admin.toggle());
 el('controllers').addEventListener('click', () => setup.open());
 homeButton.addEventListener('click', showMenu);
 el('again').addEventListener('click', showMenu);
@@ -242,6 +315,7 @@ for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => play
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('resize', resize);
 
+listLevels();
 paintPortraits();
 paintSound();
 setTouch(touch);

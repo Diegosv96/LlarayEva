@@ -1,9 +1,13 @@
+import { BOSS_HEALTH, type Boss } from './boss';
 import { drawCat, type Cat } from './cats';
 import { drawGirl, LOOKS } from './girls';
 import { ROWS, type ThemeName } from './levels';
+import { drawFlame, drawPowerIcon, drawWing, POWER_LOOK, RAINBOW } from './powers';
+import { box, circle, drawBreakingHeart, drawHeart, drawStar } from './shapes';
+import { drawShoe, drawUncle } from './uncle';
 import {
   HURT_TIME, MAX_HEARTS, POWER_TIME, TILE, WORLD_H,
-  type Enemy, type GameEvent, type Mushroom, type Player, type World,
+  type Enemy, type GameEvent, type Mushroom, type Player, type Power, type World,
 } from './world';
 
 type Ctx = CanvasRenderingContext2D;
@@ -52,6 +56,11 @@ const THEMES: Record<ThemeName, Theme> = {
     grass: '#e4e1ee', grassShade: '#bcb7d3', soil: '#9691b5', soilSpot: '#7f79a3',
     water: '#1a1147', cloud: '#7d6fc0',
   },
+  den: {
+    sky: ['#f6c98b', '#fbe3bd'], sun: '#fff3c4', far: '#eab676', near: '#d99a5b',
+    grass: '#c98a52', grassShade: '#a86d3b', soil: '#7d4e2c', soilSpot: '#6b4124',
+    water: '#6b4124', cloud: '#fff4e0',
+  },
 };
 
 interface Particle {
@@ -73,86 +82,22 @@ export interface View {
   floor: number;
 }
 
-export function drawStar(ctx: Ctx, x: number, y: number, r: number, fill: string, edge?: string): void {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const d = i % 2 ? r * 0.52 : r;
-    ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
-  }
-  ctx.closePath();
-  ctx.lineJoin = 'round';
-  if (edge) {
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = r * 0.3;
-    ctx.stroke();
-  }
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
-
-function drawHeart(ctx: Ctx, x: number, y: number, r: number, fill: string): void {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.moveTo(x, y + r);
-  ctx.bezierCurveTo(x - r * 1.7, y - r * 0.2, x - r * 0.8, y - r * 1.3, x, y - r * 0.4);
-  ctx.bezierCurveTo(x + r * 0.8, y - r * 1.3, x + r * 1.7, y - r * 0.2, x, y + r);
-  ctx.fill();
-}
-
-/** A heart that cracks down the middle and falls apart as `k` goes from 0 to 1. */
-function drawBreakingHeart(ctx: Ctx, x: number, y: number, r: number, k: number): void {
-  const apart = Math.max(0, k - 0.25) / 0.75;
-  const swell = 1 + Math.sin(Math.min(1, k * 4) * Math.PI) * 0.35;
-  const alpha = ctx.globalAlpha;
-  ctx.globalAlpha = alpha * (1 - apart ** 3);
-  for (const side of [-1, 1]) {
-    ctx.save();
-    ctx.translate(x + side * apart * r * 0.9, y + apart * apart * r * 1.3);
-    ctx.rotate(side * apart * 0.7);
-    ctx.scale(swell, swell);
-    ctx.beginPath();
-    ctx.moveTo(side * r * 2, -r * 2);
-    for (const [dx, dy] of [[0, -2], [0, -0.55], [0.25, -0.2], [-0.25, 0.2], [0.15, 0.55], [0, 2]]) {
-      ctx.lineTo(dx * r, dy * r);
-    }
-    ctx.lineTo(side * r * 2, r * 2);
-    ctx.clip();
-    drawHeart(ctx, 0, 0, r * 1.25, '#ffffff');
-    drawHeart(ctx, 0, 0, r, '#ff3f6c');
-    ctx.restore();
-  }
-  ctx.globalAlpha = alpha;
-}
-
-function circle(ctx: Ctx, x: number, y: number, r: number, fill: string): void {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function box(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, fill: string): void {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.fill();
-}
-
-export function isChristmas(day: Date): boolean {
-  return day.getMonth() === 11 || (day.getMonth() === 0 && day.getDate() <= 6);
-}
+const FONT = 'ui-rounded, "Baloo 2", "Trebuchet MS", sans-serif';
 
 export class Renderer {
   private particles: Particle[] = [];
-
-  /** From December until the Three Kings, the girls wear Christmas hats. */
-  private readonly festive = isChristmas(new Date());
+  /** The power that a box has just given. */
+  private popup: { power: Power; t: number } | null = null;
+  private shake = 0;
+  private readonly wasGrounded = new Map<string, boolean>();
 
   constructor(private readonly ctx: Ctx) {}
 
   clear(): void {
     this.particles = [];
+    this.popup = null;
+    this.shake = 0;
+    this.wasGrounded.clear();
   }
 
   /** Turns game events into little bursts of colour. */
@@ -161,7 +106,18 @@ export class Renderer {
       if (e.kind === 'star') this.burst(e, 8, ['#ffd93b', '#fff3b0'], true);
       if (e.kind === 'heart') this.burst(e, 10, ['#ff5d7d', '#ffc1cd'], false);
       if (e.kind === 'stomp') this.burst(e, 12, ['#ffffff', '#ffd93b', '#c79bff'], true);
-      if (e.kind === 'gift') this.burst(e, 22, ['#ff4f7b', '#ffd93b', '#20b8c9', '#8f6bff', '#5cc04a'], true);
+      if (e.kind === 'power' && e.power) {
+        this.popup = { power: e.power, t: 0 };
+        this.burst(e, 22, [POWER_LOOK[e.power].color, '#ffd93b', '#ffffff'], true);
+      }
+      if (e.kind === 'flap') this.burst(e, 5, ['#ffffff', '#cfe8ff'], false);
+      if (e.kind === 'shieldBreak') this.burst(e, 16, ['#bdf6ff', '#12a5b8', '#ffffff'], true);
+      if (e.kind === 'thud') {
+        this.shake = 0.35;
+        this.burst(e, 14, ['#e8cba4', '#ffffff'], false);
+      }
+      if (e.kind === 'bossHit') this.burst(e, 16, ['#ffd93b', '#ffffff', '#ff8a4a'], true);
+      if (e.kind === 'beaten') this.burst(e, 40, ['#ff4f7b', '#ffd93b', '#20b8c9', '#8f6bff', '#5cc04a'], true);
       if (e.kind === 'boing') this.burst(e, 7, ['#ffffff', '#ffb3c1'], false);
       if (e.kind === 'hurt') this.burst(e, 8, ['#ffffff', '#ff8aa0'], false);
       if (e.kind === 'splash') this.burst(e, 18, ['#bfe6ff', '#6fbff5'], false);
@@ -198,9 +154,10 @@ export class Renderer {
 
     this.background(world, theme, view, top);
     ctx.save();
-    ctx.translate(-cam, top);
+    this.shake = Math.max(0, this.shake - dt);
+    ctx.translate(-cam, top + Math.sin(this.shake * 70) * this.shake * 20);
     this.water(world, theme, cam, view);
-    this.house(world);
+    if (world.goalX > 0) this.house(world);
     this.tiles(world, theme, cam, view);
     for (const m of world.mushrooms) if (m.x > cam - 60 && m.x < cam + view.w + 60) this.mushroom(m);
     this.pickups(world, cam, view);
@@ -208,12 +165,216 @@ export class Renderer {
       if (e.x > cam - 60 && e.x < cam + view.w + 60) this.enemy(e, world.time);
     }
     if (playing) {
-      for (const cat of world.cats) this.cat(cat, world.time);
+      if (world.boss) this.uncle(world.boss, world.time);
+      if (!world.lost) for (const cat of world.cats) this.cat(cat, world);
       for (const p of [...world.players].reverse()) this.player(p, world);
+    }
+    for (const f of world.fireballs) {
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      circle(ctx, 0, 0, 15, '#ffb13b55');
+      ctx.rotate(Math.atan2(f.vy, f.vx) - Math.PI / 2);
+      drawFlame(ctx, 11);
+      ctx.restore();
     }
     this.drawParticles(dt);
     ctx.restore();
-    if (playing) this.hud(world, view);
+    if (!playing) return;
+    this.hud(world, view);
+    this.drawPopup(view, dt);
+  }
+
+  /** Between levels: everything goes dark but a circle around the girls. `open` goes from 0 to 1. */
+  iris(world: World, view: View, open: number): void {
+    const { ctx } = this;
+    const p = world.players.find((q) => !q.out) ?? world.players[0];
+    const x = p.x - world.cameraX;
+    const y = view.h - WORLD_H - view.floor + p.y - 35;
+    ctx.fillStyle = '#2b1a4a';
+    ctx.beginPath();
+    ctx.rect(0, 0, view.w, view.h);
+    ctx.arc(x, y, Math.max(0, open) ** 2 * Math.hypot(view.w, view.h), 0, Math.PI * 2, true);
+    ctx.fill();
+  }
+
+  /** The card shown before each level. `t` is the time since it came up. */
+  card(world: World, view: View, number: number, total: number, t: number): void {
+    const { ctx } = this;
+    const pop = (delay: number) => {
+      const k = Math.max(0, Math.min(1, (t - delay) / 0.35));
+      return k + Math.sin(k * Math.PI) * 0.18;
+    };
+    ctx.fillStyle = '#2b1a4a';
+    ctx.fillRect(0, 0, view.w, view.h);
+    for (let i = 0; i < 30; i++) {
+      const twinkle = 2 + Math.sin(t * 3 + i) * 1.2;
+      drawStar(ctx, (i * 197) % view.w, (i * 131) % view.h, 2 + twinkle, '#ffffff33');
+    }
+    const cx = view.w / 2;
+    const cy = view.h / 2;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const text = (words: string, y: number, size: number, color: string, delay: number) => {
+      ctx.save();
+      ctx.translate(cx, y);
+      ctx.scale(pop(delay), pop(delay));
+      ctx.font = `800 ${size}px ${FONT}`;
+      ctx.fillStyle = color;
+      ctx.fillText(words, 0, 0, view.w - 30);
+      ctx.restore();
+    };
+    text(`Nivel ${number}`, cy - 175, 76, '#ffd93b', 0);
+    text(world.level.name, cy - 108, 40, '#ffffff', 0.12);
+
+    // They walk in from the left. In the last level the uncle is waiting for them.
+    const ground = cy + 85;
+    const walk = Math.min(1, t / 1.1);
+    const arrived = walk === 1;
+    const boss = world.level.boss;
+    const spot = cx + (boss ? -110 : 0) - (1 - walk) * (cx + 160);
+    const astronaut = world.theme === 'moon';
+    box(ctx, cx - 230, ground, 460, 12, 6, '#ffffff33');
+    world.players.forEach((p, i) => {
+      const x = spot + (world.players.length > 1 ? 65 - i * 130 : 20);
+      ctx.save();
+      ctx.translate(x - 52, ground);
+      drawCat(ctx, p.id, { run: t * 220, moving: !arrived, sitting: arrived, time: t, astronaut });
+      ctx.restore();
+      ctx.save();
+      ctx.translate(x, ground);
+      ctx.scale(1.3, 1.3);
+      drawGirl(ctx, p.id, { run: t * 220, moving: !arrived, happy: arrived, time: t, astronaut });
+      ctx.restore();
+      for (let h = 0; h < MAX_HEARTS; h++) {
+        const y = ground + 44 + i * 34;
+        drawHeart(ctx, cx - 69 + h * 26, y, 11, h < p.hearts ? '#ff3f6c' : '#ffffff33');
+      }
+      circle(ctx, cx - 102, ground + 43 + i * 34, 10, LOOKS[p.id].dress);
+    });
+    if (boss) {
+      ctx.save();
+      ctx.translate(cx + 160, ground);
+      ctx.scale(-1, 1);
+      drawUncle(ctx, { state: 'aiming', t, walked: 0, time: t });
+      ctx.restore();
+    }
+    // How far they have come.
+    for (let i = 1; i <= total; i++) {
+      const x = cx + (i - (total + 1) / 2) * 34;
+      const here = i === number;
+      const y = view.h / 2 + 210;
+      if (i < number) drawStar(ctx, x, y, 11, '#ffd93b');
+      else circle(ctx, x, y, here ? 9 + Math.sin(t * 6) * 2 : 6, here ? '#ffffff' : '#ffffff55');
+    }
+    ctx.textAlign = 'start';
+  }
+
+  private drawPopup(view: View, dt: number): void {
+    const { popup, ctx } = this;
+    if (!popup) return;
+    popup.t += dt;
+    if (popup.t > 2) {
+      this.popup = null;
+      return;
+    }
+    const look = POWER_LOOK[popup.power];
+    const grow = Math.min(1, popup.t * 5);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (2 - popup.t) * 3);
+    ctx.translate(view.w / 2, view.h * 0.19);
+    const size = grow + Math.sin(grow * Math.PI) * 0.3;
+    ctx.scale(size, size);
+    ctx.font = `800 38px ${FONT}`;
+    ctx.textBaseline = 'middle';
+    const width = ctx.measureText(look.name).width + 104;
+    box(ctx, -width / 2, -36, width, 72, 36, '#fffffff2');
+    drawPowerIcon(ctx, popup.power, -width / 2 + 38, 0, 28);
+    ctx.fillStyle = look.color;
+    ctx.fillText(look.name, -width / 2 + 78, 2);
+    ctx.restore();
+  }
+
+  private uncle(boss: Boss, time: number): void {
+    const { ctx } = this;
+    for (const w of boss.waves) {
+      ctx.globalAlpha = Math.min(1, w.life * 3);
+      for (const [dx, r] of [[-16, 11], [0, 17], [15, 10]]) circle(ctx, w.x + dx, boss.ground - r * 0.6, r, '#f3dcb8');
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = '#00000022';
+    ctx.beginPath();
+    ctx.ellipse(boss.x, boss.ground, 38, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(boss.x, boss.y);
+    ctx.scale(boss.dir, 1);
+    drawUncle(ctx, { state: boss.state, t: boss.t, walked: boss.walked, time });
+    ctx.restore();
+    if (boss.state === 'beaten' && boss.t > 0.8) {
+      box(ctx, boss.x - 78, boss.y - 225, 156, 46, 23, '#ffffff');
+      ctx.fillStyle = '#4a2a4d';
+      ctx.font = `800 25px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('¡Me rindo!', boss.x, boss.y - 201);
+      ctx.textAlign = 'start';
+    }
+    for (const s of boss.shoes) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.spin);
+      drawShoe(ctx);
+      ctx.restore();
+    }
+  }
+
+  /** The uncle's living room. */
+  private room(world: World, theme: Theme, view: View, top: number): void {
+    const { ctx } = this;
+    const floor = top + WORLD_H - 2 * TILE;
+    const shift = -world.cameraX * 0.5;
+    ctx.fillStyle = '#ffffff30';
+    for (let x = (shift % 80) - 80; x < view.w; x += 80) ctx.fillRect(x, 0, 40, floor);
+    box(ctx, 0, floor - 20, view.w, 20, 0, '#fff4e0');
+
+    // Window.
+    const wx = shift + 180;
+    box(ctx, wx, top + 110, 190, 170, 12, '#ffffff');
+    box(ctx, wx + 10, top + 120, 170, 150, 6, '#8fd6ff');
+    circle(ctx, wx + 140, top + 160, 20, theme.sun);
+    ctx.fillStyle = '#7cc98a';
+    ctx.fillRect(wx + 10, top + 235, 170, 35);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(wx + 90, top + 115, 9, 160);
+    // A picture of the two cats.
+    const px = shift + 520;
+    box(ctx, px, top + 130, 150, 112, 8, '#a86d3b');
+    box(ctx, px + 9, top + 139, 132, 94, 4, '#dff0ff');
+    for (const [dx, id] of [[45, 'dark'], [102, 'blonde']] as const) {
+      ctx.save();
+      ctx.translate(px + dx, top + 230);
+      drawCat(ctx, id, { sitting: true });
+      ctx.restore();
+    }
+    // Sofa.
+    const sx = shift + 400;
+    box(ctx, sx, floor - 125, 330, 110, 26, '#b8574f');
+    box(ctx, sx - 24, floor - 88, 52, 84, 20, '#cf6a60');
+    box(ctx, sx + 302, floor - 88, 52, 84, 20, '#cf6a60');
+    box(ctx, sx + 24, floor - 62, 139, 42, 12, '#de7d72');
+    box(ctx, sx + 167, floor - 62, 139, 42, 12, '#de7d72');
+    // Lamp.
+    const lx = shift + 850;
+    box(ctx, lx - 4, floor - 220, 8, 215, 4, '#8a5a35');
+    box(ctx, lx - 32, floor - 10, 64, 10, 5, '#8a5a35');
+    circle(ctx, lx, floor - 220, 95, '#fff3c433');
+    ctx.fillStyle = '#ffe08a';
+    ctx.beginPath();
+    ctx.moveTo(lx - 28, floor - 265);
+    ctx.lineTo(lx + 28, floor - 265);
+    ctx.lineTo(lx + 50, floor - 205);
+    ctx.lineTo(lx - 50, floor - 205);
+    ctx.fill();
   }
 
   private background(world: World, theme: Theme, view: View, top: number): void {
@@ -225,6 +386,10 @@ export class Renderer {
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, view.w, view.h);
 
+    if (world.theme === 'den') {
+      this.room(world, theme, view, top);
+      return;
+    }
     if (['snow', 'forest', 'moon'].includes(world.theme)) {
       for (let i = 0; i < 40; i++) {
         const x = (i * 197) % view.w;
@@ -328,7 +493,10 @@ export class Renderer {
         const cell = world.grid[row][col];
         const bump = world.bumps.get(`${col},${row}`) ?? 0;
         const y = row * TILE - Math.sin((bump / 0.2) * Math.PI) * 12;
-        if (cell === '=') {
+        if (cell === '=' && world.theme === 'den') {
+          box(ctx, x, y, TILE + 1, 14, 3, '#8a5a35');
+          box(ctx, x, y, TILE + 1, 6, 3, '#b57a49');
+        } else if (cell === '=') {
           const rim = world.theme === 'snow' ? '#aebfe6' : '#c9dcef';
           circle(ctx, x + 12, y + 17, 15, rim);
           circle(ctx, x + 36, y + 17, 15, rim);
@@ -339,22 +507,19 @@ export class Renderer {
           const [edge, face] = cell === 'B' ? ['#b5603c', '#e08a5b'] : ['#a99a8a', '#cdbfae'];
           box(ctx, x + 1, y + 1, TILE - 2, TILE - 2, 9, edge);
           box(ctx, x + 4, y + 4, TILE - 8, TILE - 12, 7, face);
-        } else if (cell === 'G') {
-          const wiggle = Math.sin(world.time * 9) * Math.max(0, Math.sin(world.time * 1.5)) * 0.07;
-          ctx.save();
-          ctx.translate(x + 24, y + 24);
-          ctx.rotate(wiggle);
-          box(ctx, -21, -14, 42, 36, 6, '#8f5bff');
-          box(ctx, -24, -20, 48, 14, 5, '#a97fff');
-          ctx.fillStyle = '#ffd93b';
-          ctx.fillRect(-5, -20, 10, 42);
-          for (const side of [-1, 1]) {
-            ctx.beginPath();
-            ctx.ellipse(side * 9, -25, 9, 5.5, side * -0.5, 0, Math.PI * 2);
-            ctx.fill();
+        } else if (cell === 'P') {
+          // The power box: changing colours, with a bolt of lightning.
+          const hue = (world.time * 60) % 360;
+          const glow = 0.5 + Math.sin(world.time * 4) * 0.5;
+          box(ctx, x - 3, y - 3, TILE + 6, TILE + 6, 13, `hsl(${hue} 95% 70% / ${0.25 + glow * 0.35})`);
+          box(ctx, x + 1, y + 1, TILE - 2, TILE - 2, 9, `hsl(${hue} 60% 38%)`);
+          box(ctx, x + 4, y + 4, TILE - 8, TILE - 12, 7, `hsl(${hue} 80% 58%)`);
+          ctx.fillStyle = '#fff';
+          ctx.beginPath();
+          for (const [dx, dy] of [[4, -15], [-10, 3], [-2, 3], [-5, 16], [10, -4], [2, -4]]) {
+            ctx.lineTo(x + 24 + dx, y + 22 + dy);
           }
-          circle(ctx, 0, -23, 4.5, '#f0a400');
-          ctx.restore();
+          ctx.fill();
         } else if (cell === '?' || cell === 'H') {
           box(ctx, x + 1, y + 1, TILE - 2, TILE - 2, 9, '#d98a00');
           box(ctx, x + 4, y + 4, TILE - 8, TILE - 12, 7, '#ffc531');
@@ -422,7 +587,7 @@ export class Renderer {
       ctx.beginPath();
       ctx.ellipse(cx, y + 6, 20, 5, 0, 0, Math.PI * 2);
       ctx.fill();
-    } else {
+    } else if (world.theme !== 'den') {
       ctx.fillStyle = world.theme === 'forest' ? '#2f7d4f' : '#3f8f77';
       for (const [w, h] of [[20, 0], [15, 14], [10, 27]]) {
         ctx.beginPath();
@@ -503,6 +668,7 @@ export class Renderer {
     ctx.scale(e.dir, 1);
     if (e.kind === 'slime') this.slime(time);
     else if (e.kind === 'frog') this.frog(e);
+    else if (e.kind === 'hedgehog') this.hedgehog(time);
     else this.bee(time);
     ctx.restore();
   }
@@ -540,6 +706,29 @@ export class Renderer {
     ctx.fill();
     this.eyes(-3, 12, -22, 6);
     this.frown(5, -8);
+  }
+
+  /** Spikes all over its back, so it is clear that jumping on it is a bad idea. */
+  private hedgehog(time: number): void {
+    const { ctx } = this;
+    const step = Math.sin(time * 9) * 3;
+    for (const x of [-12, 12]) box(ctx, x - 5 + (x > 0 ? step : -step), -7, 11, 7, 3, '#c98f66');
+    ctx.fillStyle = '#5a3d5c';
+    ctx.beginPath();
+    for (let i = 0; i <= 14; i++) {
+      const a = Math.PI * (0.95 + (i / 14) * 0.88);
+      const d = i % 2 ? 40 : 25;
+      ctx.lineTo(-3 + Math.cos(a) * d, -12 + Math.sin(a) * d);
+    }
+    ctx.lineTo(14, -5);
+    ctx.lineTo(-26, -5);
+    ctx.fill();
+    ctx.fillStyle = '#f0c79c';
+    ctx.beginPath();
+    ctx.ellipse(13, -14, 15, 12, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    circle(ctx, 28, -13, 4, '#2b2333');
+    this.eyes(9, 19, -18, 4.5);
   }
 
   private frown(x: number, y: number): void {
@@ -603,22 +792,41 @@ export class Renderer {
     this.frown(15, -11);
   }
 
-  private cat(cat: Cat, time: number): void {
+  private cat(cat: Cat, world: World): void {
     const { ctx } = this;
+    const { time } = world;
     ctx.save();
     ctx.translate(cat.x, cat.y);
     ctx.scale(cat.facing, 1);
     drawCat(ctx, cat.owner, {
       run: cat.runDistance, moving: cat.moving, inAir: !cat.grounded, sitting: cat.rest > 0.4,
-      time: time + (cat.owner === 'dark' ? 0 : 1.7),
+      time: time + (cat.owner === 'dark' ? 0 : 1.7), astronaut: world.theme === 'moon',
     });
     ctx.restore();
   }
 
   private player(p: Player, world: World): void {
     const { ctx } = this;
+    const astronaut = world.theme === 'moon';
+    if (p.out) {
+      // Floating beside her friend, or tumbling down when nobody is left.
+      ctx.save();
+      ctx.translate(p.x, p.y - p.h / 2);
+      if (world.lost) ctx.rotate(world.time * 5);
+      else {
+        ctx.globalAlpha = 0.75;
+        circle(ctx, 0, 0, 44, '#e9d9ff88');
+        ctx.scale(0.75, 0.75);
+      }
+      ctx.translate(0, p.h / 2);
+      drawGirl(ctx, p.id, { inAir: true, hurt: true, time: world.time, astronaut });
+      ctx.restore();
+      return;
+    }
+    if (astronaut && p.grounded && !this.wasGrounded.get(p.id)) this.dust(p.x, p.y);
+    this.wasGrounded.set(p.id, p.grounded);
     const hurt = p.hurtTime > 0 ? 1 - p.hurtTime / HURT_TIME : null;
-    if (!p.bubble && p.safeTime > 0 && hurt === null && !world.won) {
+    if (!p.bubble && p.safeTime > 0 && hurt === null && !world.won && p.power !== 'shield') {
       ctx.globalAlpha = 0.65 + Math.sin(world.time * 22) * 0.3;
     }
     if (p.power === 'rainbow' && Math.random() < 0.4) {
@@ -631,8 +839,7 @@ export class Renderer {
     // Blinks when the power is about to end.
     const strong = p.powerTime > 2 || Math.sin(world.time * 20) > 0;
     if (p.power === 'rainbow' && strong) {
-      const colors = ['#ff5a5a', '#ffb13b', '#ffe94a', '#5fd36a', '#4aa8ff', '#a06bff'];
-      colors.forEach((color, i) => {
+      RAINBOW.forEach((color, i) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = 5;
         ctx.beginPath();
@@ -640,21 +847,60 @@ export class Renderer {
         ctx.stroke();
       });
     }
+    if (p.power === 'fire' && strong) {
+      circle(ctx, p.x, p.y - p.h / 2, 46 + Math.sin(world.time * 12) * 3, '#ff8a2b33');
+      if (Math.random() < 0.3) {
+        this.particles.push({
+          x: p.x + (Math.random() - 0.5) * 34, y: p.y - Math.random() * p.h, vx: 0, vy: -90,
+          life: 0.4, max: 0.4, size: 4 + Math.random() * 4, color: Math.random() < 0.5 ? '#ff6a2b' : '#ffd93b', star: false,
+        });
+      }
+    }
+    // On the Moon she walks in long, slow hops.
+    const hop = astronaut && p.grounded && Math.abs(p.vx) > 25 ? Math.abs(Math.sin(p.runDistance / 42)) * 13 : 0;
     ctx.save();
-    ctx.translate(p.x, p.y);
+    ctx.translate(p.x, p.y - hop);
     ctx.scale(p.facing, 1);
+    if (astronaut && !p.grounded && !p.bubble) {
+      ctx.translate(0, -p.h / 2);
+      ctx.rotate(p.vy * 0.00035 + Math.sin(world.time * 2) * 0.08);
+      ctx.translate(0, p.h / 2);
+    }
+    if (p.power === 'wings' && strong) {
+      const lift = p.grounded ? -0.3 + Math.sin(world.time * 4) * 0.2 : Math.sin(world.time * 18);
+      for (const [x, size] of [[2, 40], [-7, 48]]) {
+        ctx.save();
+        ctx.translate(x, -p.h * 0.55);
+        drawWing(ctx, size, lift);
+        ctx.restore();
+      }
+    }
     if (p.power === 'giant') {
-      const grown = Math.min(1, (POWER_TIME - p.powerTime) * 3, p.powerTime * 3);
+      const grown = Math.min(1, (POWER_TIME.giant - p.powerTime) * 3, p.powerTime * 3);
       const size = 1 + 0.75 * grown + Math.sin(grown * Math.PI) * 0.25;
       ctx.scale(size, size);
     }
     if (hurt !== null) ctx.rotate(Math.sin(hurt * 28) * 0.22 * (1 - hurt));
     drawGirl(ctx, p.id, {
-      run: p.runDistance, moving: Math.abs(p.vx) > 25, inAir: !p.grounded && !p.bubble,
-      happy: world.won || p.bubble !== null, hurt: hurt !== null, festive: this.festive, time: world.time + (p.id === 'dark' ? 0 : 1.3),
+      run: astronaut ? p.runDistance * 0.55 : p.runDistance, moving: Math.abs(p.vx) > 25, inAir: !p.grounded && !p.bubble,
+      happy: world.won || p.bubble !== null, hurt: hurt !== null, astronaut, time: world.time + (p.id === 'dark' ? 0 : 1.3),
     });
     ctx.restore();
     ctx.globalAlpha = 1;
+    if (p.power === 'shield' && strong) {
+      const cy = p.y - p.h * 0.55;
+      const size = 50 + Math.sin(world.time * 5) * 2;
+      circle(ctx, p.x, cy, size, '#5fe3f52e');
+      ctx.strokeStyle = '#24c3da';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(p.x, cy, size, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 3; i++) {
+        const a = world.time * 2 + (i * Math.PI * 2) / 3;
+        drawStar(ctx, p.x + Math.cos(a) * size, cy + Math.sin(a) * size, 7, '#ffffff', '#24c3da');
+      }
+    }
     if (hurt !== null) {
       // The lost heart jumps out above her head and breaks.
       const rise = 1 - (1 - Math.min(1, hurt * 2)) ** 2;
@@ -671,6 +917,16 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(p.x, cy, 38, Math.PI * 1.1, Math.PI * 1.4);
     ctx.stroke();
+  }
+
+  /** Moon dust rises slowly and hangs there. */
+  private dust(x: number, y: number): void {
+    for (let i = 0; i < 9; i++) {
+      this.particles.push({
+        x, y: y - 3, vx: (i - 4) * 16, vy: -12 - Math.random() * 28, life: 2.2, max: 2.2,
+        size: 4 + Math.random() * 5, color: '#d8d4e8', star: false,
+      });
+    }
   }
 
   private drawParticles(dt: number): void {
@@ -691,7 +947,7 @@ export class Renderer {
   private hud(world: World, view: View): void {
     const { ctx } = this;
     const gap = 23;
-    const width = 70 + MAX_HEARTS * gap;
+    const width = 106 + MAX_HEARTS * gap;
     world.players.forEach((p, i) => {
       const hurt = p.hurtTime > 0 ? 1 - p.hurtTime / HURT_TIME : null;
       const y = 14 + i * 50;
@@ -707,23 +963,42 @@ export class Renderer {
       const s = 0.6 / LOOKS[p.id].scale;
       ctx.translate(35, y + 62);
       ctx.scale(s, s);
-      drawGirl(ctx, p.id, { hurt: hurt !== null, festive: this.festive });
+      drawGirl(ctx, p.id, { hurt: hurt !== null || p.out, astronaut: world.theme === 'moon' });
       ctx.restore();
       for (let h = 0; h < MAX_HEARTS; h++) {
         drawHeart(ctx, 72 + h * gap, y + 21, 9.5, h < p.hearts ? '#ff3f6c' : '#d9cfd6');
+      }
+      if (p.power) {
+        // The ring empties as the power runs out.
+        const px = width - 8;
+        drawPowerIcon(ctx, p.power, px, y + 21, 14);
+        ctx.strokeStyle = POWER_LOOK[p.power].color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(px, y + 21, 17.5, -Math.PI / 2, -Math.PI / 2 + (p.powerTime / POWER_TIME[p.power]) * Math.PI * 2);
+        ctx.stroke();
       }
       if (hurt !== null) drawBreakingHeart(ctx, 72 + p.hearts * gap, y + 21, 15, hurt);
       ctx.restore();
     });
     // On a narrow screen the stars go below the hearts, clear of the corner buttons.
-    const narrow = view.w < 800;
+    const narrow = view.w < (world.boss ? 960 : 800);
     const x = narrow ? 14 : width + 28;
     const y = narrow ? 14 + world.players.length * 50 : 14;
     box(ctx, x, y, 96, 42, 21, '#ffffffcc');
     drawStar(ctx, x + 24, y + 21, 13, '#ffd93b', '#f0a400');
     ctx.fillStyle = '#4a2a4d';
-    ctx.font = '700 24px ui-rounded, "Baloo 2", "Trebuchet MS", sans-serif';
+    ctx.font = `700 24px ${FONT}`;
     ctx.textBaseline = 'middle';
     ctx.fillText(String(world.stars), x + 46, y + 23);
+    if (!world.boss) return;
+    // How much the uncle can still take.
+    const bx = x + 110;
+    box(ctx, bx, y, 104 + BOSS_HEALTH * 22, 42, 21, '#ffffffcc');
+    ctx.fillStyle = '#4a2a4d';
+    ctx.fillText('El tío', bx + 16, y + 23);
+    for (let i = 0; i < BOSS_HEALTH; i++) {
+      box(ctx, bx + 88 + i * 22, y + 11, 18, 20, 5, i < world.boss.health ? '#ff6a2b' : '#d9cfd6');
+    }
   }
 }
