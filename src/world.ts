@@ -19,6 +19,7 @@ const JUMP_BUFFER = 0.18; // a jump pressed just before landing still counts
 const RESCUE_SAFE_TIME = 2.5; // seconds without damage after a bubble
 const FLUNG_SAFE_TIME = 1.6;
 const KNOCK_BACK = 330; // pixels
+const FALLS_FOR_HELP = 5; // in a row into the same water, before a mushroom grows beside it
 const REVIVED_HEARTS = 2;
 const FIRE_EVERY = 0.45; // seconds
 const AMMO_LIFE = 1.6;
@@ -65,6 +66,8 @@ export interface Bubble {
   toY: number;
   /** The uncle sent her flying, so there is no bubble around her. */
   flung?: boolean;
+  /** A mushroom that grew to help is carrying her over the water. */
+  leap?: boolean;
 }
 
 export interface Player extends Body {
@@ -112,6 +115,8 @@ export interface Mushroom {
   y: number;
   /** Seconds left of its squash. */
   squash: number;
+  /** It grew to help, and takes her right across the water that starts at this column. */
+  over?: number;
 }
 
 export interface Fireball {
@@ -138,6 +143,10 @@ export interface WorldOptions {
   random?: () => number;
   /** Hearts each girl brings from the level before. */
   hearts?: Partial<Record<GirlId, number>>;
+  /** Puts a power box at the beginning, for a level that they can't get through. */
+  powerBox?: boolean;
+  /** Water that already has its mushroom, from an earlier try at the level. See `helped`. */
+  helped?: readonly number[];
 }
 
 const SOLID = new Set(['#', 'B', '?', 'H', 'P', 'U']);
@@ -169,6 +178,8 @@ export class World {
   cameraX = 0;
   events: GameEvent[] = [];
 
+  /** Falls in a row of each girl, keyed by girl and by the column where the water starts. */
+  private readonly falls = new Map<string, number>();
   private readonly gravity: number;
   private readonly jumpScale: number;
   private readonly random: () => number;
@@ -185,6 +196,9 @@ export class World {
     this.width = (level.boss ? DEN_COLS : this.cols) * TILE;
     this.theme = level.theme;
     this.readObjects();
+    // In the uncle's room it goes in the corner, out of his way.
+    if (options.powerBox) this.grid[ROWS - 5][level.boss ? 1 : 7] = 'P';
+    for (const start of options.helped ?? []) this.growMushroom(start);
     this.players = girls.map((id, i) => this.makePlayer(id, 150 + i * 110, options.hearts?.[id]));
     this.boss = level.boss
       ? new Boss((ROWS - 2) * TILE, this.width, (kind, x, y) => {
@@ -322,6 +336,7 @@ export class World {
 
     if (p.y > WORLD_H + 20) {
       this.emit('splash', p.x, WORLD_H - 40);
+      this.countFall(p);
       this.rescue(p, 1.3); // falling in the water costs nothing
     }
   }
@@ -332,10 +347,78 @@ export class World {
     const m = this.mushrooms.find((q) => Math.abs(q.x - p.x) < 28 && p.y > q.y - 30 && p.y <= q.y + 1);
     if (!m) return;
     m.squash = 0.35;
+    if (m.over !== undefined && p.facing === 1) {
+      this.leapOver(p, m.over);
+      return;
+    }
     p.vy = -BOUNCE_SPEED * this.jumpScale;
     p.grounded = false;
     p.coyote = 0;
     this.emit('boing', m.x, m.y - 30);
+  }
+
+  // ------------------------------------------------- help with the water
+
+  /** First column of the water at this column, or -1 on firm ground. */
+  private waterStart(col: number): number {
+    if (this.cell(col, ROWS - 1) === '#') return -1;
+    while (col > 0 && this.cell(col - 1, ROWS - 1) !== '#') col--;
+    return col;
+  }
+
+  private waterEnd(start: number): number {
+    let col = start;
+    while (col < this.cols && this.cell(col, ROWS - 1) !== '#') col++;
+    return col;
+  }
+
+  /** Height of the ground in a column. */
+  private groundTop(col: number): number {
+    let row = ROWS - 1;
+    while (this.cell(col, row - 1) === '#') row--;
+    return row * TILE;
+  }
+
+  /** Water that has a mushroom beside it, to keep them if the level starts again. */
+  get helped(): number[] {
+    return this.mushrooms.flatMap((m) => m.over ?? []);
+  }
+
+  private countFall(p: Player): void {
+    const start = this.waterStart(clamp(Math.floor(p.x / TILE), 0, this.cols - 1));
+    if (start < 1 || this.helped.includes(start)) return;
+    const key = `${p.id} ${start}`;
+    const falls = (this.falls.get(key) ?? 0) + 1;
+    this.falls.set(key, falls);
+    if (falls < FALLS_FOR_HELP) return;
+    const m = this.growMushroom(start);
+    this.emit('appear', m.x, m.y - 20);
+    this.emit('boing', m.x, m.y - 30);
+  }
+
+  private growMushroom(start: number): Mushroom {
+    const m: Mushroom = { x: (start - 0.5) * TILE, y: this.groundTop(start - 1), squash: 0.35, over: start };
+    this.mushrooms.push(m);
+    return m;
+  }
+
+  private leapOver(p: Player, start: number): void {
+    const end = this.waterEnd(start);
+    const toX = (end + 0.6) * TILE;
+    p.bubble = {
+      t: 0, duration: 0.7 + (toX - p.x) / 700, fromX: p.x, fromY: p.y, toX, toY: this.groundTop(end), leap: true,
+    };
+    p.vx = p.vy = 0;
+    p.grounded = false;
+    this.emit('boing', p.x, p.y - 30);
+  }
+
+  /** Getting across without falling starts the count again. */
+  private forgetFalls(p: Player): void {
+    for (const key of this.falls.keys()) {
+      const [id, start] = key.split(' ');
+      if (id === p.id && this.waterEnd(Number(start)) * TILE < p.x) this.falls.delete(key);
+    }
   }
 
   private rememberSafeSpot(p: Player): void {
@@ -348,6 +431,7 @@ export class World {
     if (firm) {
       p.safeX = (col + 0.5) * TILE;
       p.safeY = p.y;
+      this.forgetFalls(p);
     }
   }
 
@@ -369,12 +453,13 @@ export class World {
     const k = clamp(b.t / b.duration, 0, 1);
     const ease = k * k * (3 - 2 * k);
     p.x = b.fromX + (b.toX - b.fromX) * ease;
-    p.y = b.fromY + (b.toY - b.fromY) * ease - Math.sin(Math.PI * k) * (b.flung ? 230 * b.duration : 110);
+    p.y = b.fromY + (b.toY - b.fromY) * ease - Math.sin(Math.PI * k) * (b.flung || b.leap ? 230 * b.duration : 110);
     if (k < 1) return;
     p.bubble = null;
     p.safeX = b.toX;
     p.safeY = b.toY;
     p.safeTime = b.flung ? FLUNG_SAFE_TIME : RESCUE_SAFE_TIME;
+    if (b.leap) return;
     this.emit(b.flung ? 'thud' : 'pop', p.x, p.y - (b.flung ? 0 : p.h / 2));
   }
 

@@ -860,6 +860,20 @@ export class Renderer {
     circle(ctx, -4, -9, 1.8, '#33222b');
     circle(ctx, 4, -9, 1.8, '#33222b');
     ctx.restore();
+    if (m.over === undefined) return;
+    // This one grew to help: a sparkle and an arrow show the way.
+    const bob = Math.sin(performance.now() / 180) * 4;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#ff5a4f';
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (const [dx, dy] of [[-14, -5], [2, -5], [2, -14], [18, 0], [2, 14], [2, 5], [-14, 5]]) {
+      ctx.lineTo(m.x + dx + bob, m.y - 74 + dy);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
   }
 
   private pickups(world: World, cam: number, view: View): void {
@@ -1133,7 +1147,7 @@ export class Renderer {
       const rise = 1 - (1 - Math.min(1, hurt * 2)) ** 2;
       drawBreakingHeart(ctx, p.x, p.y - p.h - 12 - rise * 34, 24, hurt);
     }
-    if (!p.bubble || p.bubble.flung) return;
+    if (!p.bubble || p.bubble.flung || p.bubble.leap) return;
     const cy = p.y - p.h / 2;
     circle(ctx, p.x, cy, 50, '#cfefff66');
     ctx.strokeStyle = '#ffffffdd';
