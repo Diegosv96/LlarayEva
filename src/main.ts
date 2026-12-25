@@ -7,7 +7,7 @@ import { browserPads, Gamepads, SEATS } from './gamepads';
 import { Fullscreen, ScreenAwake } from './screen';
 import { drawGirl } from './girls';
 import { Input } from './input';
-import { LEVELS } from './levels';
+import { LEVELS, starsUpTo } from './levels';
 import { MenuNav, type Screen } from './menu-nav';
 import { Renderer, type View } from './render';
 import { World, WORLD_H, TILE, type GirlId } from './world';
@@ -15,7 +15,7 @@ import { World, WORLD_H, TILE, type GirlId } from './world';
 const STEP = 1 / 60;
 const PARTY_TIME = 3; // seconds of celebration before the next level
 const BUTTON_TIME = 4.5; // seconds of the last scene before the button to play again
-const LOSSES_FOR_HELP = 5; // in the same level, before a power box waits at the beginning
+const LOSSES_FOR_HELP = 3; // in the same level, before a power box waits at the beginning
 const LOST_TIME = 2.6; // seconds before starting the level again
 /** Seconds of each part of the change of level: the circle closes, the card, the circle opens. */
 const CLOSE_TIME = 0.7;
@@ -52,6 +52,10 @@ let level = 0;
 let world = new World(LEVELS[0], girls);
 let playing = false;
 let partyTime = 0;
+/** The level where this game began: the first, unless the admin chose another. */
+let firstLevel = 0;
+/** The secret ending: with every star in the game, their grandmother helps with the uncle. */
+let granny = false;
 /** Times they have lost in this level. */
 let losses = 0;
 /** Stars they had when the level began. */
@@ -84,7 +88,14 @@ type Hearts = Partial<Record<GirlId, number>>;
 
 function loadLevel(index: number, stars = 0, hearts: Hearts = {}, helped: number[] = []): void {
   level = index;
-  world = new World(LEVELS[index], girls, { hearts, helped, powerBox: losses >= LOSSES_FOR_HELP });
+  const invited = admin.on && el<HTMLInputElement>('with-granny').checked;
+  granny = LEVELS[index].boss === true && (stars === starsUpTo(index) || invited);
+  world = new World(LEVELS[index], girls, {
+    hearts, helped, powerBox: losses >= LOSSES_FOR_HELP,
+    // The whole speech the first time, and a short one when they try again.
+    granny: granny ? (losses === 0 ? 8 : 3.5) : undefined,
+  });
+  world.starGoal = starsUpTo(index) - starsUpTo(firstLevel - 1);
   world.stars = starsBefore = stars;
   partyTime = 0;
   ending = null;
@@ -126,8 +137,9 @@ function startGame(): void {
   girls = whoPlays();
   losses = 0;
   // Everybody starts at the first level. Only the admin can choose another.
-  const picked = levels.querySelector<HTMLInputElement>('input:checked');
-  loadLevel(admin.on ? Number(picked?.value ?? 0) : 0);
+  const picked = levels.querySelector<HTMLInputElement>('[name="level"]:checked');
+  firstLevel = admin.on ? Number(picked?.value ?? 0) : 0;
+  loadLevel(firstLevel);
   change = { t: CLOSE_TIME, next: null };
   setPlaying(true);
 }
@@ -135,13 +147,14 @@ function startGame(): void {
 function showMenu(): void {
   girls = ['dark', 'blonde'];
   change = null;
+  firstLevel = 0;
   loadLevel(0);
   setPlaying(false);
 }
 
 function showBanner(text: string, button: boolean): void {
   el('banner-text').textContent = text;
-  el('banner-stars').textContent = String(world.stars);
+  el('banner-stars').textContent = world.starGoal > 0 ? `${world.stars} de ${world.starGoal}` : '0';
   el('again').hidden = !button;
   banner.hidden = false;
 }
@@ -150,7 +163,8 @@ function celebrate(dt: number): void {
   const last = level === LEVELS.length - 1;
   if (partyTime === 0) {
     const beaten = girls.length > 1 ? '¡Habéis ganado al tío!' : '¡Has ganado al tío!';
-    showBanner(last ? beaten : '¡Muy bien!', false);
+    const all = world.starGoal > 0 && world.stars === world.starGoal;
+    showBanner(last ? beaten : all ? '¡Todas las estrellas!' : '¡Muy bien!', false);
   }
   partyTime += dt;
   if (Math.random() < 0.35) renderer.confetti(world.cameraX, 0, view.w);
@@ -238,6 +252,19 @@ function update(dt: number): void {
   else if (playing) sound.music(world.boss !== null);
 }
 
+/** What the grandmother says when she comes in. */
+function greeting(): string[] {
+  if (losses > 0) return ['¡Otra vez!', `¡Que la abuela ${girls.length > 1 ? 'os' : 'te'} ayuda!`];
+  return girls.length > 1
+    ? ['¡Muy bien, chicas!', '¡Habéis conseguido todas las estrellas!', '¡La abuela os ayuda a acabar con el tío!']
+    : ['¡Muy bien, cariño!', '¡Has conseguido todas las estrellas!', '¡La abuela te ayuda a acabar con el tío!'];
+}
+
+function praise(): string {
+  const best = girls.length > 1 ? '¡Sois las mejores!' : '¡Eres la mejor!';
+  return granny ? `¡Final secreto! ${best}` : best;
+}
+
 let previous = performance.now();
 let pending = 0;
 function frame(now: number): void {
@@ -253,8 +280,8 @@ function frame(now: number): void {
     update(STEP);
     pending -= STEP;
   }
-  if (ending === null) renderer.draw(world, view, elapsed, playing);
-  else renderer.ending(view, ending, elapsed, girls.length > 1 ? '¡Sois las mejores!' : '¡Eres la mejor!');
+  if (ending === null) renderer.draw(world, view, elapsed, playing, greeting());
+  else renderer.ending(view, ending, elapsed, praise(), granny);
   drawChange();
   requestAnimationFrame(frame);
 }

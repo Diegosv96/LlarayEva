@@ -2,6 +2,8 @@ import { BOSS_HEALTH, type Boss } from './boss';
 import { drawCat, type Cat } from './cats';
 import { drawGirl, LOOKS } from './girls';
 import { ROWS, type ThemeName } from './levels';
+import type { Granny } from './granny';
+import { drawGranny, drawSlipper } from './granny-look';
 import { drawFlame, drawPowerIcon, drawWing, POWER_LOOK, RAINBOW } from './powers';
 import { box, circle, drawBreakingHeart, drawHeart, drawStar } from './shapes';
 import { drawShoe, drawUncle } from './uncle';
@@ -150,7 +152,7 @@ export class Renderer {
     }
   }
 
-  draw(world: World, view: View, dt: number, playing: boolean): void {
+  draw(world: World, view: View, dt: number, playing: boolean, greeting: string[] = []): void {
     const { ctx } = this;
     const theme = THEMES[world.theme];
     const cam = world.cameraX;
@@ -170,6 +172,7 @@ export class Renderer {
       if (e.x > cam - 60 && e.x < cam + view.w + 60) this.enemy(e, world.time);
     }
     if (playing) {
+      if (world.granny) this.granny(world.granny, world);
       if (world.boss) this.uncle(world.boss, world.time, cam, view);
       if (!world.lost) for (const cat of world.cats) this.cat(cat, world);
       for (const p of [...world.players].reverse()) this.player(p, world);
@@ -186,6 +189,12 @@ export class Renderer {
     ctx.restore();
     if (!playing) return;
     this.hud(world, view);
+    if (world.granny?.talking) {
+      ctx.save();
+      ctx.translate(0, top);
+      this.speech(world.granny, cam, greeting);
+      ctx.restore();
+    }
     this.drawPopup(view, dt);
   }
 
@@ -303,6 +312,52 @@ export class Renderer {
     ctx.restore();
   }
 
+  private granny(granny: Granny, world: World): void {
+    const { ctx } = this;
+    const { time } = world;
+    const action = world.won ? 'cheer' : granny.walking ? 'walk' : granny.talking ? 'talk'
+      : granny.aim !== null ? 'aim' : 'wait';
+    const hop = world.won ? Math.abs(Math.sin(time * 6)) * 14 : 0;
+    ctx.save();
+    ctx.translate(granny.x, granny.ground - hop);
+    drawGranny(ctx, { action, time, aim: granny.aim ?? 0 });
+    ctx.restore();
+    for (const s of granny.slippers) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.spin);
+      drawSlipper(ctx);
+      ctx.restore();
+    }
+  }
+
+  /** What she says, over everything else. The last line is the important one. */
+  private speech(granny: Granny, cam: number, lines: string[]): void {
+    const { ctx } = this;
+    const k = Math.min(1, (granny.t - 1.2) * 5);
+    ctx.save();
+    const x = granny.x - cam;
+    const y = granny.ground - 150;
+    ctx.translate(x, y);
+    ctx.scale(k, k);
+    ctx.font = `700 25px ${FONT}`;
+    const width = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 48;
+    const height = lines.length * 34 + 28;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(2, -4);
+    ctx.lineTo(44, -26);
+    ctx.lineTo(12, -26);
+    ctx.fill();
+    box(ctx, -x + 16, -height - 20, width, height, 24, '#ffffff');
+    ctx.textBaseline = 'middle';
+    lines.forEach((line, i) => {
+      ctx.fillStyle = i === lines.length - 1 ? '#a83a5c' : '#4a2a4d';
+      ctx.fillText(line, -x + 40, -height - 20 + 32 + i * 34);
+    });
+    ctx.restore();
+  }
+
   private uncle(boss: Boss, time: number, cam: number, view: View): void {
     const { ctx } = this;
     ctx.fillStyle = '#00000022';
@@ -381,8 +436,11 @@ export class Renderer {
     ctx.fillRect(cam, y0, view.w + 1, 5);
   }
 
-  /** The last scene: the girls run to their uncle, and he lifts them up with their cup. */
-  ending(view: View, t: number, dt: number, praise: string): void {
+  /**
+   * The last scene: the girls run to their uncle, and he lifts them up with their cup.
+   * In the secret one, their grandmother is there too.
+   */
+  ending(view: View, t: number, dt: number, praise: string, withGranny: boolean): void {
     const { ctx } = this;
     const top = view.h - WORLD_H - view.floor;
     this.room(0, view, top);
@@ -428,7 +486,7 @@ export class Renderer {
       circle(ctx, x - 9, y - 11, 5, '#ffffff88');
     }
 
-    const size = Math.min(1.4, view.w / 420);
+    const size = Math.min(1.4, view.w / (withGranny ? 370 : 420));
     const ground = WORLD_H - 2 * TILE;
     const lift = Math.max(0, Math.min(1, (t - 2.1) / 0.6));
     const up = lift === 1;
@@ -456,6 +514,25 @@ export class Renderer {
       ctx.scale(-side, 1);
       drawGirl(ctx, id, { run: t * 220, moving: run < 1, happy: run === 1, time: t });
       ctx.restore();
+    }
+    if (withGranny) {
+      // She comes in dancing, with a slipper in the air now and then.
+      const come = Math.min(1, t / 1.6);
+      const x = 138 + (1 - come) * (view.w / 2 / size);
+      const hop = come === 1 ? Math.abs(Math.sin((t - 1.6) * 5)) * 15 : 0;
+      ctx.save();
+      ctx.translate(x, -hop);
+      ctx.scale(-1, 1);
+      drawGranny(ctx, { action: come < 1 ? 'walk' : 'cheer', time: t });
+      ctx.restore();
+      const toss = ((t - 2) % 2.4) / 1.2;
+      if (t > 2 && toss < 1) {
+        ctx.save();
+        ctx.translate(x - 32, -100 - Math.sin(toss * Math.PI) * 90);
+        ctx.rotate(toss * Math.PI * 4);
+        drawSlipper(ctx);
+        ctx.restore();
+      }
     }
     // The cup, over his head and between the two of them.
     const shine = Math.max(0, Math.min(1, (t - 3) / 0.4));
@@ -1223,18 +1300,21 @@ export class Renderer {
       ctx.restore();
     });
     // On a narrow screen the stars go below the hearts, clear of the corner buttons.
-    const narrow = view.w < (world.boss ? 960 : 800);
+    const narrow = view.w < (world.boss ? 990 : 800);
     const x = narrow ? 14 : width + 28;
+    ctx.font = `700 24px ${FONT}`;
+    const count = world.starGoal > 0 ? `${world.stars}/${world.starGoal}` : String(world.stars);
+    const countWidth = ctx.measureText(count).width + 62;
     const y = narrow ? 14 + world.players.length * 50 : 14;
-    box(ctx, x, y, 96, 42, 21, '#ffffffcc');
+    box(ctx, x, y, countWidth, 42, 21, '#ffffffcc');
     drawStar(ctx, x + 24, y + 21, 13, '#ffd93b', '#f0a400');
     ctx.fillStyle = '#4a2a4d';
     ctx.font = `700 24px ${FONT}`;
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(world.stars), x + 46, y + 23);
+    ctx.fillText(count, x + 46, y + 23);
     if (!world.boss) return;
     // How much the uncle can still take.
-    const bx = x + 110;
+    const bx = x + countWidth + 14;
     box(ctx, bx, y, 104 + BOSS_HEALTH * 22, 42, 21, '#ffffffcc');
     ctx.fillStyle = '#4a2a4d';
     ctx.fillText('El tío', bx + 16, y + 23);

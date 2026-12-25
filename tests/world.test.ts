@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOSS_HEALTH } from '../src/boss';
-import { buildGrid, LEVELS, ROWS, type LevelDef } from '../src/levels';
+import { buildGrid, LEVELS, ROWS, starsUpTo, type LevelDef } from '../src/levels';
 import { MAX_HEARTS, POWER_TIME, TILE, World, type Controls, type Player, type Power } from '../src/world';
 
 const DT = 1 / 60;
@@ -325,13 +325,13 @@ describe('help when they get stuck', () => {
     play(w, 1.6, () => idle());
   };
 
-  it.each(WALKS.map((l, i) => [i + 1, l] as const))('level %i: after five falls a mushroom takes her across any water', (_n, level) => {
+  it.each(WALKS.map((l, i) => [i + 1, l] as const))('level %i: after three falls a mushroom takes her across any water', (_n, level) => {
     const starts = water(level);
     expect(starts.length).toBeGreaterThan(0);
     for (const start of starts) {
       const w = calm(new World(level, ['dark']));
       const p = w.players[0];
-      for (let i = 0; i < 4; i++) fall(w, start);
+      for (let i = 0; i < 2; i++) fall(w, start);
       expect(w.helped).toEqual([]);
       fall(w, start);
       expect(w.helped).toEqual([start]);
@@ -355,10 +355,10 @@ describe('help when they get stuck', () => {
     const [start] = water(level);
     const w = calm(new World(level, ['dark']));
     const p = w.players[0];
-    for (let i = 0; i < 4; i++) fall(w, start);
+    for (let i = 0; i < 2; i++) fall(w, start);
     Object.assign(p, { x: (start + 7) * TILE, y: 10 * TILE, vy: 0, bubble: null });
     play(w, 0.3, () => idle());
-    for (let i = 0; i < 4; i++) fall(w, start);
+    for (let i = 0; i < 2; i++) fall(w, start);
     expect(w.helped).toEqual([]);
   });
 
@@ -377,5 +377,77 @@ describe('help when they get stuck', () => {
       w.update(DT, [{ left: dx < -6, right: dx > 6, jump: Math.abs(dx) < 14 && Math.floor(t * 4) % 2 === 0 }], VIEW);
     }
     expect(seen()).toBe(true);
+  });
+});
+
+describe('all the stars', () => {
+  it.each(WALKS.map((l, i) => [i + 1, l] as const))('level %i: every star can be reached', (_n, level) => {
+    const make = () => calm(new World(level, ['blonde'])); // the shorter one
+    const map = make();
+    const solid = (c: number, r: number) => '#B?HPU='.includes(map.grid[r]?.[c] || 'x');
+    const missed: string[] = [];
+    const targets = [
+      ...map.pickups.filter((i) => i.kind === 'star').map((i) => [Math.floor(i.x / TILE), Math.floor(i.y / TILE)]),
+      ...map.grid.flatMap((cells, r) => cells.flatMap((cell, c) => (cell === '?' ? [[c, r]] : []))),
+    ];
+    for (const [col, row] of targets) {
+      // From somewhere she can stand nearby, one run and one jump must be enough.
+      const from = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6].map((d) => col + d);
+      const reached = from.some((c) => Array.from({ length: ROWS }, (_, r) => r).some((r) => {
+        if (c < 0 || !solid(c, r) || solid(c, r - 1) || solid(c, r - 2)) return false;
+        return [-1, 0, 1].some((dir) => [0, 0.25, 9].some((delay) => {
+          const w = make();
+          const p = w.players[0];
+          Object.assign(p, { x: (c + 0.5) * TILE, y: r * TILE });
+          for (let t = 0; t < 2.5; t += DT) {
+            w.events = [];
+            w.update(DT, [{ left: dir < 0, right: dir > 0, jump: t >= delay }], VIEW);
+            const got = w.pickups.some((i) => i.taken && Math.floor(i.x / TILE) === col && Math.floor(i.y / TILE) === row);
+            if (got || (map.grid[row][col] === '?' && w.grid[row][col] === 'U')) return true;
+          }
+          return false;
+        }));
+      }));
+      if (!reached) missed.push(`${col},${row}`);
+    }
+    expect(missed).toEqual([]);
+  });
+
+  it('counts them', () => {
+    expect(starsUpTo(6)).toBeGreaterThan(starsUpTo(0));
+    expect(starsUpTo(6)).toBe(starsUpTo(5));
+  });
+});
+
+describe('the grandmother', () => {
+  const den = LEVELS[LEVELS.length - 1];
+
+  it('stays at home unless she is asked', () => {
+    expect(new World(den, ['dark']).granny).toBeNull();
+    expect(new World(LEVELS[0], ['dark'], { granny: 5 }).granny).toBeNull();
+  });
+
+  it('talks first, while the uncle waits', () => {
+    const w = new World(den, ['dark'], { granny: 5 });
+    play(w, 4.5, () => idle());
+    expect(w.granny!.talking).toBe(true);
+    expect(w.boss!.state).toBe('arriving');
+    expect(w.players[0].hearts).toBe(MAX_HEARTS);
+  });
+
+  it('sends the uncle flying and takes health from him, but never the last bit', () => {
+    const w = new World(den, ['dark'], { granny: 3 });
+    const boss = w.boss!;
+    let flights = 0;
+    let before = boss.state;
+    for (let t = 0; t < 120; t += DT) {
+      refill(w);
+      w.update(DT, [idle()], VIEW);
+      if (boss.state === 'flung' && before !== 'flung') flights++;
+      before = boss.state;
+    }
+    expect(flights).toBeGreaterThan(BOSS_HEALTH);
+    expect(boss.health).toBe(1);
+    expect(w.won).toBe(false);
   });
 });

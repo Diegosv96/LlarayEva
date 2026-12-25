@@ -8,6 +8,8 @@ export const BOSS_W = 70;
 export const BOSS_H = 118;
 const DIZZY_TIME = 1.7; // with stars around his head
 const RISE_TIME = 0.45; // the shout comes at the end of it
+const FLUNG_TIME = 0.8;
+const DAZED_TIME = 1.6; // on the floor after a slipper: a good moment to jump on him
 const RAGE_TIME = 1.5;
 const AIM_TIME = 0.5;
 const FALL = 1500;
@@ -23,7 +25,7 @@ const REST = [2, 1.6, 0.6];
 /** Low ones slide along the floor and must be jumped. High ones come down on a girl. */
 const THROWS: ('low' | 'high')[] = ['low', 'high', 'low', 'low', 'high'];
 
-export type BossState = 'arriving' | 'waiting' | 'aiming' | 'hit' | 'rising' | 'raging' | 'beaten';
+export type BossState = 'arriving' | 'waiting' | 'aiming' | 'hit' | 'rising' | 'raging' | 'flung' | 'dazed' | 'beaten';
 
 export interface Shoe {
   x: number;
@@ -54,6 +56,8 @@ export class Boss {
   t = 0;
   health = BOSS_HEALTH;
   readonly shoes: Shoe[] = [];
+  private raged = false;
+  private flight = { from: 0, to: 0 };
   private thrown = 0;
   private spot = 0;
 
@@ -75,9 +79,18 @@ export class Boss {
     return this.phase === 3 && ['waiting', 'aiming', 'raging'].includes(this.state);
   }
 
-  /** Can he be hit, and can he hurt? */
+  /** Can he be hit? */
   get active(): boolean {
+    return this.dangerous || this.state === 'dazed';
+  }
+
+  /** Does touching him hurt? */
+  get dangerous(): boolean {
     return this.state === 'waiting' || this.state === 'aiming' || this.state === 'raging';
+  }
+
+  touches(x: number, y: number): boolean {
+    return Math.abs(x - this.x) < BOSS_W / 2 + 10 && y > this.y - BOSS_H && y < this.y;
   }
 
   private become(state: BossState): void {
@@ -115,10 +128,20 @@ export class Boss {
       case 'rising':
         if (this.t < RISE_TIME) return;
         this.emit('shout', this.x, this.y - BOSS_H / 2);
-        if (this.health === 2) {
-          this.become('raging');
-          this.emit('rage', this.x, this.y - BOSS_H);
-        } else this.become('waiting');
+        this.recover();
+        break;
+      case 'flung': {
+        const k = Math.min(1, this.t / FLUNG_TIME);
+        this.x = this.flight.from + (this.flight.to - this.flight.from) * k;
+        this.y = this.ground - Math.sin(k * Math.PI) * 150;
+        if (k < 1) return;
+        this.y = this.ground;
+        this.emit('thud', this.x, this.ground);
+        this.become('dazed');
+        break;
+      }
+      case 'dazed':
+        if (this.t > DAZED_TIME) this.recover();
         break;
       case 'raging':
         if (this.t > RAGE_TIME) this.become('aiming');
@@ -139,6 +162,31 @@ export class Boss {
     this.walked += step;
     this.moving = true;
     if (Math.abs(goal - this.x) < 1) this.spot++;
+  }
+
+  private recover(): void {
+    if (this.health > 2 || this.raged) {
+      this.become('waiting');
+      return;
+    }
+    this.raged = true;
+    this.become('raging');
+    this.emit('rage', this.x, this.y - BOSS_H);
+  }
+
+  /** A slipper sends him flying. It never takes his last bit of health: that is for the girls. */
+  knockBack(from: number): void {
+    if (!this.active) return;
+    const away = from < this.x ? 1 : -1;
+    const [lo, hi] = [Math.min(...SPOTS) * this.width, Math.max(...SPOTS) * this.width];
+    const land = (x: number) => Math.max(lo, Math.min(hi, x));
+    const back = land(this.x + away * 300);
+    // With no room behind him, he bounces the other way.
+    this.flight = { from: this.x, to: Math.abs(back - this.x) > 110 ? back : land(this.x - away * 300) };
+    this.health = Math.max(1, this.health - 1);
+    this.shoes.length = 0;
+    this.emit('bossHit', this.x, this.y - BOSS_H);
+    this.become('flung');
   }
 
   /** Returns true if it counted. */
